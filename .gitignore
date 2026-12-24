@@ -1,0 +1,17 @@
+/target/
+/node_modules/
+/gen/
+/.local/
+*.sqlite*
+*.log
+/dist/
+.env
+.env.*
+.dev.vars
+secrets/
+*.pfx
+*.pem
+*.key
+*.db
+*.db-wal
+*.db-shm

@@ -1,0 +1,11 @@
+#pinned {flex:none}
+#rail #pinned .history-label {min-height:25px;margin-top:12px}
+#pinned-list {max-height:clamp(36px,23dvh,216px);overflow-y:auto;overflow-x:hidden}
+#rail #pinned .entry {
+  min-height:34px;padding:5px 9px;gap:9px;border-radius:9px;
+  font-size:13px;line-height:18px;outline-offset:-2px;
+}
+#pinned .entry > span:first-of-type {min-width:0;flex:1}
+#pinned .tree-row:has([aria-current]) {background:var(--soft)}
+#rail #pinned .entry:hover:enabled {color:var(--ink);background:var(--hover)}
+#pinned .tree-row:has(.entry:hover) {background:transparent}

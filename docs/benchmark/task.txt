@@ -1,0 +1,3 @@
+Implement normalize.js for the inventory ledger in README.md, including validation, duplicate delivery and deterministic ordering. Keep the public module APIs and change only normalize.js, replay.js and report.js.
+Implement replay.js per README.md, including atomic multi-product allocation, expiration, capture, cancellation and rejection history.
+Implement report.js per README.md, composing the other modules into an immutable point-in-time report. Use only built-in Node 24 features and ensure the public tests pass.

@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="132" viewBox="0 0 400 132" fill="none">
+  <defs>
+    <linearGradient id="ridge">
+      <stop stop-color="#78dbc9" stop-opacity="0"/>
+      <stop offset=".34" stop-color="#5aac9b" stop-opacity=".38"/>
+      <stop offset=".69" stop-color="#89f1ce" stop-opacity=".87"/>
+      <stop offset="1" stop-color="#4c9d88" stop-opacity=".12"/>
+    </linearGradient>
+    <linearGradient id="near">
+      <stop stop-color="#76cbb6" stop-opacity="0"/>
+      <stop offset=".38" stop-color="#6db9aa" stop-opacity=".45"/>
+      <stop offset=".9" stop-color="#84dfbf" stop-opacity=".7"/>
+      <stop offset="1" stop-color="#66c0a8" stop-opacity=".3"/>
+    </linearGradient>
+    <pattern id="grid" width="16" height="16" patternUnits="userSpaceOnUse">
+      <circle cx="8" cy="8" r=".8" fill="#8ed4cc" opacity=".3"/>
+    </pattern>
+    <linearGradient id="fade" x2="0" y2="1">
+      <stop stop-color="white"/>
+      <stop offset=".4" stop-color="white"/>
+      <stop offset="1" stop-color="black"/>
+    </linearGradient>
+    <mask id="bottom"><rect width="400" height="132" fill="url(#fade)"/></mask>
+  </defs>
+  <g mask="url(#bottom)">
+    <rect x="90" y="10" width="304" height="112" fill="url(#grid)"/>
+    <g stroke="url(#ridge)" stroke-width="1.1">
+      <path d="M0 99q38 3 79-19c26-13 34-39 62-29s29 24 68 2 48-49 76-33 40 58 115 51"/>
+      <path d="M0 101q38 4 80-16c26-14 33-37 61-29s32 23 70 1 48-47 75-31 44 56 114 48"/>
+      <path d="M0 103q40 5 81-13c26-13 34-36 62-29s34 22 71 0 47-44 73-29 46 54 113 45"/>
+      <path d="M0 105q40 6 82-10c26-12 36-35 64-29s36 21 71-1 46-40 72-27 47 52 111 42"/>
+      <path d="M0 107q40 7 84-7c27-11 38-34 66-29s38 20 71-2 45-36 70-25 48 50 109 39"/>
+      <path d="M0 109q42 7 87-4c28-10 40-33 68-29s40 19 71-3 44-32 68-23 49 48 106 36"/>
+      <path d="M0 111q45 7 91-1c29-9 42-32 70-29s42 18 71-4 43-28 66-21 50 46 102 33"/>
+      <path d="M0 113q48 7 96 2c30-8 44-31 72-29s44 17 71-5 42-24 64-19 51 44 97 30"/>
+      <path d="M0 115q52 7 102 5c31-7 46-30 74-29s46 16 71-6 41-20 62-17 52 42 91 27"/>
+    </g>
+    <g stroke="url(#near)" stroke-width="1.1">
+      <path d="M35 97c81 21 123-66 194-28s93-35 169-32"/>
+      <path d="M35 100c81 21 130-62 199-25s93-35 164-33"/>
+      <path d="M35 103c81 21 137-58 204-22s93-35 159-34"/>
+      <path d="M35 106c81 21 144-54 209-19s93-35 154-35"/>
+      <path d="M35 109c81 21 151-50 214-16s93-35 149-36"/>
+      <path d="M35 112c81 21 158-46 219-13s93-35 144-37"/>
+      <path d="M35 115c81 21 165-42 224-10s93-35 139-38"/>
+    </g>
+  </g>
+</svg>

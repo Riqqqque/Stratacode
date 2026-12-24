@@ -1,0 +1,20 @@
+#paid-fields #router-models,#space-models {font-size:12px;color:var(--accent);padding:5px 8px}
+#paid-fields #router-models svg,#space-models svg {width:14px;height:14px}
+#paid-fields #models-status,#space-models-status {font-size:12px;line-height:1.45}
+#paid-fields .routes {grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}
+#paid-fields .routes input,#space-worker {text-overflow:ellipsis}
+#limit-presets {display:flex;flex-wrap:wrap;gap:5px;justify-content:flex-end;margin-top:9px}
+#limit-presets button {
+  padding:4px 10px;font-size:12px;line-height:16px;color:var(--secondary);border-radius:14px;
+  font-variant-numeric:tabular-nums;border:1px solid var(--edge);background:var(--field);
+}
+#limit-presets button:hover {background:var(--hover);color:var(--ink)}
+#limit-presets button[aria-pressed=true] {border-color:var(--accent);color:var(--accent);background:var(--soft)}
+#model-suggestions[data-heading]::before {
+  content:attr(data-heading);display:block;color:var(--muted);font-weight:500;
+  font-size:12px;padding:6px 11px 5px;
+}
+#model-suggestions [data-more] {color:var(--accent);font-weight:500}
+#model-suggestions [data-vendor] {justify-content:space-between}
+#model-suggestions [data-vendor]::after {content:attr(data-vendor);font-size:11px;color:var(--muted)}
+@media(max-width:600px) {#paid-fields .routes {grid-template-columns:1fr}}

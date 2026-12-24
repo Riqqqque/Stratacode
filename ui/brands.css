@@ -1,0 +1,62 @@
+/* Local Lobe Icons. See logos/LICENSE.txt. Native selects use :checked so
+   programmatic route changes also update the selected mark. */
+[data-brand=openai],
+:is(#provider,#space-provider) option[value=codex],
+:is(#provider,#space-provider):has(option[value=codex]:checked),
+:is(#chat-model,#schedule-model) option:is([value^="gpt-"],[value^="codex-"]),
+:is(#chat-model,#schedule-model):has(option:is([value^="gpt-"],[value^="codex-"]):checked) {--model-logo:url("logos/openai.svg")}
+[data-brand=opencode],:is(#provider,#space-provider) option[value=opencode],
+:is(#provider,#space-provider):has(option[value=opencode]:checked) {--model-logo:url("logos/opencode.svg")}
+[data-brand=ollama],:is(#provider,#space-provider) option[value=ollama],
+:is(#provider,#space-provider):has(option[value=ollama]:checked) {--model-logo:url("logos/ollama.svg")}
+[data-brand=openrouter],:is(#provider,#space-provider) option[value=openrouter],
+:is(#provider,#space-provider):has(option[value=openrouter]:checked) {--model-logo:url("logos/openrouter-color.svg")}
+[data-brand=antigravity],:is(#provider,#space-provider) option[value=antigravity],
+:is(#provider,#space-provider):has(option[value=antigravity]:checked) {--model-logo:url("logos/antigravity-color.svg")}
+[data-brand=devin],:is(#provider,#space-provider) option[value=devin],
+:is(#provider,#space-provider):has(option[value=devin]:checked) {--model-logo:url("logos/devin-color.svg")}
+[data-brand=meta],:is(#provider,#space-provider) option:is([value=musecode],[value=muse-code]),
+:is(#provider,#space-provider):has(option:is([value=musecode],[value=muse-code]):checked) {--model-logo:url("logos/meta-color.svg")}
+[data-brand=google] {--model-logo:url("logos/google-color.svg")}
+[data-brand=qwen] {--model-logo:url("logos/qwen-color.svg")}
+[data-brand=zai] {--model-logo:url("logos/zai.svg")}
+[data-brand=mistral] {--model-logo:url("logos/mistral-color.svg")}
+[data-brand=deepseek] {--model-logo:url("logos/deepseek-color.svg")}
+[data-brand=xai],:is(#provider,#space-provider) option:is([value=grok],[value=xai]),
+:is(#provider,#space-provider):has(option:is([value=grok],[value=xai]):checked) {--model-logo:url("logos/xai.svg")}
+[data-brand=nvidia] {--model-logo:url("logos/nvidia-color.svg")}
+[data-brand=moonshot] {--model-logo:url("logos/moonshot.svg")}
+[data-brand=aws] {--model-logo:url("logos/aws-color.svg")}
+[data-brand=minimax] {--model-logo:url("logos/minimax-color.svg")}
+[data-brand=tencent] {--model-logo:url("logos/tencent-color.svg")}
+[data-brand=cohere] {--model-logo:url("logos/cohere-color.svg")}
+[data-brand=perplexity] {--model-logo:url("logos/perplexity-color.svg")}
+[data-brand=xiaomimimo] {--model-logo:url("logos/xiaomimimo.svg")}
+[data-brand=bytedance] {--model-logo:url("logos/bytedance-color.svg")}
+[data-brand=baidu] {--model-logo:url("logos/baidu-color.svg")}
+[data-brand=stepfun] {--model-logo:url("logos/stepfun-color.svg")}
+[data-brand=microsoft] {--model-logo:url("logos/microsoft-color.svg")}
+
+/* Do not let an unknown option inherit its select's currently selected logo. */
+:where(#provider,#space-provider,#chat-model,#schedule-model) option {--model-logo:none}
+:is(#provider,#space-provider,#chat-model,#schedule-model) option::before,
+#model-suggestions [data-brand]::before,[data-brand]:is(h2,small,strong,#run-route)::before {
+  content:"";display:inline-block;width:16px;height:16px;flex:0 0 16px;vertical-align:-3px;
+  background:var(--model-logo,none) center / contain no-repeat;pointer-events:none;
+}
+#model-suggestions [data-brand]::before {margin-right:3px}
+#model-suggestions [data-vendor][data-brand] {justify-content:flex-start}
+#model-suggestions [data-vendor][data-brand]::after {margin-left:auto;padding-left:6px}
+[data-brand]:is(h2,small,strong,#run-route)::before {margin-right:6px}
+[data-brand]:is(small,strong,#run-route)::before {width:13px;height:13px;vertical-align:-2px}
+
+:is(#run-settings,#space-dialog) input[data-brand],
+:is(#provider,#space-provider,#schedule-model):has(option:checked:not([value=""])),
+[data-theme=focus] #chat-route #chat-model:has(option:checked:not([value=""])) {
+  padding-left:34px;background-image:var(--model-logo,none);background-repeat:no-repeat;
+  background-position:10px center;background-size:16px 16px;
+}
+[data-theme=focus] #chat-route label:first-child:has(#chat-model option:checked:not([value=""]))::before {display:none}
+@container (max-width:520px) {
+  [data-theme=focus] #chat-route #chat-model:has(option:checked:not([value=""])) {padding-left:8px;background-image:none}
+}

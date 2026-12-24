@@ -1,0 +1,90 @@
+/* Keep the text and actions fixed as focus moves between rows. */
+#rail #history .tree-row {
+  gap:3px;
+  padding-right:3px;
+  min-height:34px;
+  border-radius:9px;
+}
+#rail #history .tree-row > .entry {
+  min-height:34px;
+  padding:5px 4px 5px 9px;
+  gap:9px;
+  line-height:18px;
+  background:transparent;
+}
+#history .tree-row > .entry > span:first-of-type {min-width:0;flex:1;text-align:left}
+#history .tree-row > .entry > svg {width:17px;height:17px}
+#rail #history .folder-row .entry > svg:first-child {order:1;width:13px;height:13px;margin:0}
+#history > .nest {margin-left:17px;padding-left:4px}
+#history .nest .entry[data-chat] > svg {display:none}
+#history .nest .status-dot {order:-1;margin:0}
+#history .tree-row:has(.entry[aria-current]) {background:var(--soft)}
+#history:not(.sorting) .tree-row:is(:hover,:focus-within) {
+  background:color-mix(in srgb,var(--hover) 78%,transparent);
+}
+#history:not(.sorting) .tree-row:has(.entry[aria-current]):is(:hover,:focus-within) {
+  background:color-mix(in srgb,var(--soft) 48%,var(--hover));
+}
+#rail #history .tree-row > button:focus-visible {outline-offset:-2px}
+#rail #history .tree-row > .icon {
+  display:grid;
+  place-items:center;
+  width:26px;
+  height:26px;
+  border-radius:7px;
+  opacity:0;
+}
+#rail #history .tree-row:is(:hover,:focus-within) > .icon {opacity:1}
+#rail #history .tree-row > .icon:hover:enabled {
+  background:color-mix(in srgb,var(--ink) 11%,transparent);
+  color:var(--ink);
+}
+#history .folder-row > .icon + .icon {margin-left:3px}
+@media(hover:none) {
+  #rail #history .tree-row > .icon {opacity:1}
+}
+
+/* Keep the activity indicator beside its text without moving the title. */
+#history .entry[data-chat] {position:relative}
+#rail #history .nest .entry[data-chat] {padding-left:26px}
+#rail #history .entry[data-chat] .status-dot.working {position:absolute;left:6px;margin:0}
+#rail #history .entry[data-chat]:has(.working) > svg {visibility:hidden}
+:is(#history,#pinned) .status-dot {width:14px;height:14px}
+
+:is(#history,#pinned) .status-dot.working {
+  position:relative;
+  background:none;
+  box-shadow:none;
+  color:var(--accent);
+  animation:none;
+}
+:is(#history,#pinned) .status-dot.working i {position:absolute;inset:0;pointer-events:none}
+:is(#history,#pinned) .status-dot.working i::before,
+:is(#history,#pinned) .status-dot.working i::after {
+  content:"";
+  display:block;
+  position:absolute;
+  left:5.5px;
+  width:3px;
+  height:3px;
+  background:currentColor;
+  border-radius:50%;
+}
+:is(#history,#pinned) .status-dot.working i::before {top:0;opacity:var(--head)}
+:is(#history,#pinned) .status-dot.working i::after {bottom:0;opacity:var(--tail)}
+:is(#history,#pinned) .status-dot.working i:first-child {--head:1;--tail:.52}
+:is(#history,#pinned) .status-dot.working i:nth-child(2) {transform:rotate(60deg);--head:.22;--tail:.7}
+:is(#history,#pinned) .status-dot.working i:nth-child(3) {transform:rotate(120deg);--head:.36;--tail:.86}
+:root[data-motion=on] {
+  #history .tree-row {transition:background-color 140ms ease-out}
+  #history .folder-row .entry > svg:first-child {transition:transform 165ms ease-out}
+  #history .tree-row > .icon {
+    transition:opacity 140ms ease,transform 155ms ease-out,color 120ms,background-color 120ms;
+  }
+  @media(hover:hover) {
+    #history .tree-row:not(:hover,:focus-within) > .icon {transform:translateX(2px)}
+  }
+  #history .tree-row > .icon:active:enabled {transform:scale(.92)}
+  :is(#history,#pinned) .status-dot.working {animation:sidebar-orbit 1.15s linear infinite}
+}
+@keyframes sidebar-orbit {to{transform:rotate(1turn)}}

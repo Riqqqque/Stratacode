@@ -1,0 +1,629 @@
+<!doctype html>
+<html lang="en" data-theme="focus">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stratacode</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="workspace.css">
+  <link rel="stylesheet" href="contacts.css">
+  <link rel="stylesheet" href="schedules.css">
+  <link rel="stylesheet" href="hints.css">
+  <link rel="stylesheet" href="photos.css">
+  <link rel="stylesheet" href="palette.css">
+  <link rel="stylesheet" href="paging.css">
+  <link rel="stylesheet" href="focus.css">
+  <link rel="stylesheet" href="team.css">
+  <link rel="stylesheet" href="library.css">
+  <link rel="stylesheet" href="unified.css">
+  <link rel="stylesheet" href="menus.css">
+  <link rel="stylesheet" href="system.css">
+  <link rel="stylesheet" href="paid.css">
+  <link rel="stylesheet" href="routing.css">
+  <link rel="stylesheet" href="paid-roles.css">
+  <link rel="stylesheet" href="estimate.css">
+  <link rel="stylesheet" href="accounts.css">
+  <link rel="stylesheet" href="sidebar-rows.css">
+  <link rel="stylesheet" href="pins.css">
+  <link rel="stylesheet" href="order.css">
+  <link rel="stylesheet" href="sidebar-menu.css">
+  <link rel="stylesheet" href="brands.css">
+  <link rel="stylesheet" href="queue.css">
+  <script src="brands.js" defer></script>
+  <script src="menus.js" defer></script>
+  <script src="paid.js" defer></script>
+  <script src="app.js" defer></script>
+  <script src="conversation.js" defer></script>
+  <script src="photos.js" defer></script>
+  <script src="order.js" defer></script>
+  <script src="pins.js" defer></script>
+  <script src="workspace.js" defer></script>
+  <script src="queue.js" defer></script>
+  <script src="sidebar-menu.js" defer></script>
+  <script src="contacts.js" defer></script>
+  <script src="schedules.js" defer></script>
+  <script src="hints.js" defer></script>
+  <script src="palette.js" defer></script>
+  <script src="team.js" defer></script>
+  <script src="library.js" defer></script>
+  <script src="accounts.js" defer></script>
+  <script src="assistants.js" defer></script>
+  <script src="system.js" defer></script>
+  <script src="estimate-history.js" defer></script>
+  <script src="estimate.js" defer></script>
+</head>
+<body spellcheck="false">
+  <aside id="rail">
+    <nav aria-label="Workspace">
+      <button data-view="chat" id="new-chat" aria-current="page"><i data-icon="write"></i>New chat<kbd>Ctrl N</kbd></button>
+      <button data-view="assistants" id="assistant-switcher"><i data-icon="users"></i>Assistants</button>
+      <button data-view="schedules" id="schedule-nav"><i data-icon="clock"></i>Scheduled tasks</button>
+      <button data-view="providers"><i data-icon="plug"></i>Providers</button>
+    </nav>
+    <div id="pinned" role="group" aria-labelledby="pinned-heading" hidden>
+      <div class="history-label"><h2 id="pinned-heading" class="eyebrow">Pinned</h2></div>
+      <div id="pinned-list"></div>
+    </div>
+    <div class="history-label">
+      <h2 class="eyebrow">Projects</h2>
+      <button id="sidebar-order" class="icon" popovertarget="order-panel" aria-label="Sort and filter projects and chats"><i data-icon="sliders"></i></button>
+      <button id="search" class="icon" title="Filter projects, chats and runs" aria-label="Filter workspace" aria-expanded="false" aria-controls="query"><i data-icon="search"></i></button>
+      <button id="new-project" class="icon" title="Add a project folder" aria-label="Add project"><i data-icon="plus"></i></button>
+    </div>
+    <div id="order-panel" popover aria-label="Sort and filter projects and chats" role="group">
+      <label>Sort by
+        <select id="sort-mode">
+          <option value="default">Default</option>
+          <option value="alpha">Alphabetical</option>
+          <option value="manual">Custom order</option>
+        </select>
+      </label>
+      <label>Show
+        <select id="status-filter">
+          <option value="all">All chats</option>
+          <option value="working">Working</option>
+          <option value="idle">Idle</option>
+          <option value="error">Errors</option>
+        </select>
+      </label>
+      <p>Drag a project, group or chat to reorder it within its list. You can also use Alt + ↑ or ↓. Default restores the original order.</p>
+    </div>
+    <button type="button" id="clear-filter" class="flat" hidden><span></span><i data-icon="x"></i></button>
+    <input type="search" id="query" placeholder="Find a project, chat or run" aria-label="Search workspace" hidden>
+    <div id="history" aria-label="Projects and chats">Loading projects…</div>
+    <footer>
+      <div class="between">
+        <button data-view="usage" id="plan-link" title="ChatGPT plan and provider usage"><span id="plan-name">ChatGPT usage</span></button>
+        <button class="icon" id="settings" title="Settings" aria-label="Settings"><i data-icon="gear"></i></button>
+      </div>
+      <button id="plan-summary" aria-label="View ChatGPT plan usage">Checking plan…</button>
+    </footer>
+  </aside>
+  <main>
+    <header>
+      <button id="toggle" class="icon" title="Toggle sidebar" aria-label="Toggle sidebar" aria-controls="rail" aria-expanded="true"><i data-icon="panel"></i></button>
+      <span class="divider"></span><span id="breadcrumb">Workspace</span><i data-icon="chevron"></i><span id="location">New chat</span>
+      <div id="header-actions">
+        <div id="system-usage" role="group" aria-label="System usage" tabindex="0">
+          <span id="usage-cpu" data-resource="cpu" title="CPU usage">
+            <svg viewBox="0 0 24 24" role="img" aria-label="CPU usage">
+              <rect x="5" y="5" width="14" height="14" rx="3"/>
+              <path d="M9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3M19 9h3m-3 6h3"/>
+            </svg>
+            <b>—</b>
+          </span>
+          <span id="usage-gpu" data-resource="gpu" title="GPU usage">
+            <svg viewBox="0 0 24 24" role="img" aria-label="GPU usage">
+              <path d="M2 4h2v16M4 6h16q2 0 2 2v7q0 2-2 2H4m4 0v3h8v-3m1-8v5m2-5v5"/>
+              <circle cx="10" cy="11.5" r="3"/>
+            </svg>
+            <b>—</b>
+          </span>
+          <span id="usage-ram" data-resource="ram" title="RAM usage">
+            <svg viewBox="0 0 24 24" role="img" aria-label="RAM usage">
+              <rect x="2" y="6" width="20" height="11" rx="2"/>
+              <path d="M2 14h20M6 9v2m4-2v2m4-2v2m4-2v2M6 17v2m4-2v2m4-2v2m4-2v2"/>
+            </svg>
+            <b>—</b>
+          </span>
+        </div>
+        <button id="mini-usage" class="flat" hidden>ChatGPT usage</button>
+        <button id="schedule-chat" class="icon" aria-label="Schedule a task" title="Schedule a task"><i data-icon="clock"></i></button>
+        <button id="contacts" class="icon" title="Connect chats" aria-label="Connect chats" hidden><i data-icon="bubble"></i></button>
+        <button id="branch" class="flat" hidden><i data-icon="route"></i>Subchat</button>
+        <button id="project-settings" title="Project settings" aria-label="Project settings" class="icon" hidden><i data-icon="gear"></i></button>
+        <button id="work-toggle" title="Team, agent messages and branches" aria-controls="work-side" aria-label="Team, agent messages and branches" aria-expanded="false" class="flat" hidden><i data-icon="users"></i><span>Team</span></button>
+      </div>
+    </header>
+    <div id="alerts" role="alert" hidden><span></span><button class="icon" aria-label="Dismiss message"><i data-icon="x"></i></button></div>
+    <div class="scroll" id="scroll">
+      <section hidden id="assistants">
+        <div id="assistant-tools">
+          <button class="flat" type="button" data-assistant="dot">Dot</button>
+          <button class="flat" type="button" data-assistant="duet">Claude Duet</button>
+          <button class="flat" type="button" data-assistant="grok">Grok Bot<i data-icon="external"></i></button>
+          <button class="flat" type="button" id="assistant-external" hidden>Open in browser<i data-icon="external"></i></button>
+          <button class="icon" type="button" id="assistant-close" aria-label="Close assistant" hidden><i data-icon="x"></i></button>
+        </div>
+        <div id="assistant-content">
+          <div id="assistant-empty">
+            <h2>Choose an assistant</h2>
+            <p>Dot and Claude Duet use their official websites in separate browser profiles. Grok Bot opens its own Windows app. Your account controls access and billing.</p>
+            <p>No project files or chat history are shared automatically. Use the browser if a sign-in or voice feature needs it.</p>
+          </div>
+          <p id="assistant-notice" role="status"></p>
+        </div>
+      </section>
+      <section hidden id="schedules"></section>
+      <section id="chat" class="welcome">
+        <div id="chat-intro">
+          <svg class="prompt-art" aria-hidden="true" viewBox="-210 -79 420 158" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <defs>
+              <path id="contour" pathLength="100" d="M-34 28 C-68 28 -70 -15 -40 -18 C-31 -51 17 -55 29 -21 C65 -25 73 28 38 28 Z"/>
+            </defs>
+            <g transform="translate(0 10)">
+              <g stroke="#64cbd7" stroke-width=".78">
+                <use href="#contour" transform="scale(1.116 1.102)" opacity="0.418"/>
+                <use href="#contour" transform="scale(1.232 1.204)" opacity="0.356"/>
+                <use href="#contour" transform="scale(1.348 1.306)" opacity="0.294"/>
+                <use href="#contour" transform="scale(1.464 1.408)" opacity="0.232"/>
+                <use href="#contour" transform="scale(1.580 1.510)" opacity="0.170"/>
+                <use href="#contour" transform="scale(1.696 1.612)" opacity="0.108"/>
+                <use href="#contour" transform="scale(1.812 1.714)" opacity="0.046"/>
+              </g>
+              <use href="#contour" stroke="#a0f4e6" stroke-width="3.5" fill="#060b0e"/>
+              <use href="#contour" class="contour-sweep" stroke="#fff" stroke-width="3.8"/>
+              <g class="contour-prompt" transform="translate(0 -2)">
+                <path d="M-16 -13 -2 0 -16 13" stroke="#f5fffd" stroke-width="6"/>
+                <g fill="#84f4db">
+                  <circle cx="14" cy="-8" r="4.6"/>
+                  <path d="M10 7a4.6 4.6 0 1 1 9 1q-1 9-9 11l-1-3q4-3 4-5a5 5 0 0 1-3-4Z"/>
+                </g>
+              </g>
+              <g stroke="#bcfff1" stroke-width="2.6" class="contour-pulses">
+                <path class="motion" pathLength="100" d="M-122 42H-37 Q-16 42 -16 11 L-2 -2"/>
+                <path class="motion" pathLength="100" d="M122 -22H48 Q14 -22 14 -10"/>
+                <path class="motion" pathLength="100" d="M113 38H51 Q14 38 14 5"/>
+              </g>
+            </g>
+          </svg>
+          <h1 id="chat-title">What’s on your mind?</h1>
+          <p id="chat-subtitle"><span id="draft-hint">Choose a folder to work in a separate copy.</span> <button type="button" id="plain-chat" class="flat"><i data-icon="bubble"></i>Just chat</button></p>
+        </div>
+        <div id="messages" role="log" aria-label="Messages" aria-live="polite"></div>
+        <div id="typing" role="status" hidden><i data-icon="clock"></i>Working…</div>
+        <div id="chat-box">
+          <div id="message-queue" hidden>
+            <details id="queue-details">
+              <summary><i data-icon="clock"></i><span id="queue-status" role="status"></span><i data-icon="chevron"></i></summary>
+              <p>First in, first out. Keep Strata open. Closing this window clears unsent items.</p>
+              <ol id="queue-items"></ol>
+            </details>
+          </div>
+          <form id="composer" autocomplete="off" hidden>
+            <div class="repo">
+              <i data-icon="folder"></i>
+              <input type="text" id="project" autocomplete="off" spellcheck="false" aria-label="Project folder" required maxlength="2048" placeholder="Choose a project folder…">
+              <button type="button" data-browse="project">Browse</button>
+            </div>
+            <dialog id="run-settings" aria-labelledby="run-title">
+              <div class="between setting-title">
+                <h2 id="run-title">Run settings</h2>
+                <button type="button" id="advanced" class="flat" aria-expanded="false" aria-controls="routing"><i data-icon="sliders"></i><span>Configure</span></button>
+              </div>
+              <div class="route-bar">
+                <label>
+                  <span class="route-label"><i data-icon="plug"></i>Provider</span>
+                  <span class="route-control"><select id="provider" required aria-describedby="provider-info"><option value="">Loading…</option></select><i data-icon="chevron"></i></span>
+                </label>
+                <label>
+                  <span class="route-label"><i data-icon="users"></i>Agent limit</span>
+                  <span class="route-control"><select id="limit"></select><i data-icon="chevron"></i></span>
+                </label>
+                <label>
+                  <span class="route-label"><i data-icon="test"></i>Checks</span>
+                  <span class="route-control"><select id="test">
+                    <option value="git">Diff only</option>
+                    <option value="strata">Stratacode · UI + Rust</option>
+                    <option value="cargo">Diff + Cargo</option>
+                    <option value="npm">Diff + npm</option>
+                    <option value="python">Diff + unittest</option>
+                    <option value="node">Diff + Node</option>
+                  </select><i data-icon="chevron"></i></span>
+                </label>
+              </div>
+              <div id="routing" hidden>
+                <div class="routes role-grid">
+                  <label>Orchestrator ID<input id="model" autocomplete="off" maxlength="128" required value="gpt-6.2-sol"></label>
+                  <label id="advisor-field">Senior advisor ID<input id="advisor" autocomplete="off" maxlength="128" value="gpt-6.3-astra"></label>
+                  <label id="paid-advisor-field" hidden>Paid senior advisor<input id="advisor-model" autocomplete="off" data-models="model-list" placeholder="Search or enter vendor/model" maxlength="128" aria-describedby="paid-route models-status" disabled></label>
+                  <label id="agent-field">Worker model<input id="agent" autocomplete="off" maxlength="128" placeholder="Same as orchestrator"></label>
+                  <label id="worker-field" hidden>Paid worker<input id="worker-model" autocomplete="off" data-models="model-list" placeholder="Search or enter vendor/model" maxlength="128" aria-describedby="paid-route models-status" disabled></label>
+                  <label>Call budget<input type="number" id="budget" min="1" max="200" required value="24"></label>
+                </div>
+                <p class="hint" id="role-hint">Choose auto for subscription routing or enter a model ID. Say “use 3 agents” to request an exact team. The budget includes reviews and retries.</p>
+                <div class="paid-roles" id="mixed-option" role="group" aria-label="Paid OpenRouter roles" hidden>
+                  <span>OpenRouter credits</span>
+                  <label class="check"><input type="checkbox" id="paid-advisor" aria-controls="paid-advisor-field paid-fields">Paid senior advisor</label>
+                  <label class="check"><input type="checkbox" id="paid-workers" aria-controls="worker-field paid-fields">Paid worker</label>
+                </div>
+                <div id="paid-fields" class="surface" hidden>
+                  <div class="between">
+                    <h2>OpenRouter <span class="badge prepaid">Prepaid</span></h2>
+                    <button id="router-models" class="flat" type="button"><i data-icon="reload"></i>Refresh models</button>
+                  </div>
+                  <p class="hint" id="paid-route"></p>
+                  <p class="hint" id="models-status" role="status"></p>
+                  <datalist id="model-list"></datalist>
+                  <div class="routes">
+                    <label>Authorized limit (USD)<input id="paid-limit" type="number" min="0.01" max="1000" step="0.01" inputmode="decimal" placeholder="0.01–1000.00" aria-describedby="limit-help" disabled></label>
+                    <div id="limit-presets" role="group" aria-label="USD limit presets"></div>
+                  </div>
+                  <div class="cost-launch">
+                    <span id="rate-run"></span>
+                    <button type="button" id="estimate-run" aria-haspopup="dialog"><i data-icon="chart"></i>Estimate cost</button>
+                  </div>
+                  <p class="hint" id="limit-help">Choose a preset or enter a custom amount. The key’s remaining allowance must fit within this limit. All runs using the key share its allowance.</p>
+                </div>
+              </div>
+              <div id="paid-banner" class="between" hidden>
+                <span id="paid-status" role="status"></span>
+                <button id="router-setup" class="flat" type="button">Manage in Providers <i data-icon="arrow"></i></button>
+              </div>
+              <button type="button" id="summary" class="flat" aria-controls="routing">
+                <i data-icon="route"></i><span id="models"></span><span class="dot"></span><span id="calls"></span>
+              </button>
+              <p class="hint" id="provider-info"></p>
+              <p class="hint" role="alert" id="run-error"></p>
+              <div class="actions"><button type="button" class="secondary" id="run-done">Done</button></div>
+            </dialog>
+          </form>
+          <div id="attachments" hidden></div>
+          <input type="file" accept="image/png,image/jpeg,image/webp" multiple hidden id="photo-file">
+          <form id="chat-form" class="surface compose" autocomplete="off">
+            <button id="add-photo" type="button" class="icon" aria-label="Attach photos"><i data-icon="plus"></i></button>
+            <button id="start-code" class="flat" type="button" aria-pressed="false" aria-controls="composer" aria-label="Code"><i data-icon="code"></i><span>Code</span></button>
+            <textarea id="chat-input" required rows="1" maxlength="8000" aria-label="Message" placeholder="Ask anything…"></textarea>
+            <button id="run-options" class="flat" type="button" aria-haspopup="dialog" aria-controls="run-settings" hidden><i data-icon="sliders"></i><span>Run settings</span></button>
+            <div id="chat-route">
+              <label><select id="chat-model" aria-label="ChatGPT model" required><option value="">Models…</option></select><i data-icon="chevron"></i></label>
+              <label><select id="chat-effort" aria-label="Reasoning effort" required><option value="">Effort</option></select><i data-icon="chevron"></i></label>
+            </div>
+            <button id="dictate" type="button" class="icon" aria-label="Dictate prompt with Windows voice typing" aria-keyshortcuts="Meta+H"><i data-icon="mic"></i></button>
+            <button class="primary" id="chat-send" type="submit" title="Send message" aria-label="Send message" disabled><i data-icon="up"></i></button>
+          </form>
+          <div id="code-caption" hidden><span id="count">One requirement per line</span><span id="run-route"></span></div>
+          <div id="chat-actions">
+            <button id="open-project" class="flat"><i data-icon="folder"></i>Add project</button>
+            <button id="group-chat" class="flat"><i data-icon="group"></i>New chat group</button>
+          </div>
+          <div id="team" hidden></div>
+        </div>
+      </section>
+      <section hidden id="notes">
+        <div class="between"><h1>Project instructions</h1><button id="back-project" class="secondary">Back to project</button></div>
+        <p>Optional guidance shared across this project’s chats and coding runs. Add conventions or test commands here, or leave it blank. Instructions are stored locally and sent to the selected provider. Keep secrets out.</p>
+        <form class="surface compose" id="notebook" autocomplete="off">
+          <div class="repo">
+            <i data-icon="folder"></i>
+            <input id="notes-project" autocomplete="off" readonly aria-label="Project folder for instructions" required>
+            <button type="button" id="load-notes">Load</button>
+          </div>
+          <textarea aria-label="Shared project instructions" id="note" rows="11" placeholder="For example, use Cargo and keep public APIs backwards compatible." maxlength="4000" disabled></textarea>
+          <div class="actions">
+            <span id="note-status" role="status"></span>
+            <button id="save" type="submit" class="primary" disabled>Save instructions</button>
+          </div>
+        </form>
+      </section>
+      <section hidden id="providers">
+        <div class="between"><h1>Providers</h1><div class="router-actions"><button type="button" class="secondary" id="estimate-browse" aria-haspopup="dialog"><i data-icon="chart"></i>Prices &amp; estimates</button><button class="secondary" id="refresh"><i data-icon="reload"></i>Refresh</button></div></div>
+        <p>Subscription runs never switch to paid credits automatically. Model access depends on your account and settings.</p>
+        <article id="account-hub" class="surface">
+          <div class="between"><h2>Accounts &amp; tools</h2><button type="button" id="detect-clis" class="flat"><i data-icon="reload"></i>Check tools</button></div>
+          <p>Sign in through each official app. In a Codex coding team, pick a linked CLI in any model menu. Check its account and billing first. Handoff opens a separate terminal.</p>
+          <div id="account-list"></div>
+          <p id="account-status" role="status"></p>
+        </article>
+        <article class="surface" id="router-card" hidden>
+          <div class="between">
+            <h2>OpenRouter <span class="badge prepaid">Prepaid</span></h2>
+            <span id="router-state" class="badge" role="status"></span>
+          </div>
+          <p id="router-instructions">Add credits on OpenRouter and turn off automatic top-ups. Create a dedicated standard API key with a credit limit and no reset schedule. Keep external provider keys (BYOK) off.</p>
+          <div class="router-actions">
+            <button class="secondary" type="button" id="router-credits">Open credits <i data-icon="external"></i></button>
+            <button class="secondary" type="button" id="router-keys">Open API keys <i data-icon="external"></i></button>
+          </div>
+          <div id="router-offline">
+            <form id="router-form" autocomplete="off">
+              <label for="router-key">OpenRouter API key</label>
+              <div class="router-actions">
+                <input type="password" id="router-key" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="512" required placeholder="Paste your capped key" aria-describedby="key-help">
+                <button class="primary" type="submit" id="router-connect">Connect for this session</button>
+              </div>
+              <p id="key-help" class="hint">The key goes to OpenRouter for verification. Stratacode keeps it in memory until you disconnect or close the app.</p>
+            </form>
+          </div>
+          <div id="router-online" hidden>
+            <p id="allowance" role="status"></p>
+            <p class="hint">This is the last reported key allowance. Check your account balance separately on OpenRouter.</p>
+            <div class="router-actions">
+              <button type="button" id="router-refresh" class="secondary"><i data-icon="reload"></i>Check allowance</button>
+              <button type="button" id="router-disconnect" class="flat">Disconnect</button>
+            </div>
+          </div>
+          <button type="button" id="back-to-composer" class="flat" hidden>Back to run settings <i data-icon="arrow"></i></button>
+        </article>
+        <div id="catalog"></div>
+      </section>
+      <section hidden id="usage">
+        <div class="between"><h1>Usage</h1><button id="refresh-plan" class="secondary"><i data-icon="reload"></i>Refresh plan</button></div>
+        <article id="plan-detail" class="surface"></article>
+        <h2>Activity in this app</h2>
+        <p>Input includes cached tokens. An asterisk means only some calls reported cache usage. A dash means the figure is unavailable. Token counts do not measure subscription charges. API costs include reported OpenRouter charges only.</p>
+        <div class="surface scroll-x">
+          <table>
+            <thead><tr><th>Provider</th><th>Model</th><th>Calls</th><th>Input</th><th title="Input tokens reused by the provider">Cached</th><th title="Input tokens excluding cached input">New input</th><th>Output</th><th>API cost (USD)</th></tr></thead>
+            <tbody id="totals"></tbody>
+          </table>
+          <div class="empty" id="no-usage">No calls recorded yet.</div>
+        </div>
+      </section>
+      <section hidden id="detail">
+        <div class="between">
+          <span id="phase" class="badge" role="status"></span>
+          <div class="run-actions">
+            <button id="reuse" class="secondary"><i data-icon="copy"></i>Reuse setup</button>
+            <button id="cancel" class="secondary"><i data-icon="stop"></i>Stop run</button>
+          </div>
+        </div>
+        <h1 id="title"></h1>
+        <div class="caption" id="source"></div>
+        <div id="failure" hidden></div>
+        <div class="between metrics"><strong id="progress-text"></strong><span id="cost"></span></div>
+        <progress id="progress" max="1" value="0" aria-label="Requirements complete"></progress>
+        <details id="run-usage" hidden>
+          <summary>Run usage <span id="run-usage-summary"></span></summary>
+          <div class="scroll-x">
+            <table aria-label="Usage by role and model across all revisions">
+              <thead><tr><th>Role</th><th>Model</th><th>Calls</th><th>Input</th><th title="Input tokens reused by the provider">Cached</th><th title="Input tokens excluding cached input">New input</th><th>Output</th></tr></thead>
+              <tbody id="run-usage-rows"></tbody>
+            </table>
+          </div>
+          <p class="hint">All revisions. Input includes cached tokens. A dash means unavailable and * marks partial counts. Tokens don’t measure plan charges.</p>
+        </details>
+        <form id="handoff" class="surface" hidden>
+          <div class="between"><h2>Manual handoff</h2><button class="secondary" id="select-prompt" type="button">Select prompt</button></div>
+          <p id="handoff-info"></p>
+          <button class="secondary" type="button" id="open-handoff-cli" hidden>Open provider CLI <i data-icon="external"></i></button>
+          <textarea id="prompt" readonly rows="5" aria-label="Provider prompt" spellcheck="false"></textarea>
+          <textarea id="response" rows="5" aria-label="Provider response" placeholder="Paste the response here…" required maxlength="120000" spellcheck="false"></textarea>
+          <div class="actions"><button class="primary" type="submit">Submit response<i data-icon="arrow"></i></button></div>
+        </form>
+        <div id="plan"></div>
+        <div class="surface" id="result" hidden></div>
+        <div id="steering"></div>
+        <form class="surface compose" id="follow">
+          <textarea id="instruction" required maxlength="2000" aria-label="Additional instructions" rows="2" placeholder="Add instructions for every requirement…"></textarea>
+          <div class="actions">
+            <span>Starts a new revision and keeps earlier requirements.</span>
+            <button type="submit" class="secondary">Update run<i data-icon="arrow"></i></button>
+          </div>
+        </form>
+        <form id="retry" hidden>
+          <label>Total call budget<input id="new-budget" type="number" min="1" max="200" required></label>
+          <button type="submit" id="resume" class="primary">Resume run<i data-icon="arrow"></i></button>
+        </form>
+        <details class="log"><summary>Activity</summary><ol id="events"></ol></details>
+      </section>
+    </div>
+  </main>
+  <div id="work-side" role="complementary" aria-label="Team and branches" hidden>
+    <div id="work-tabs"><button id="team-tab" aria-pressed="true">Team</button><button id="branches-tab" aria-pressed="false">Branches &amp; runs</button><button id="work-refresh" class="icon" title="Refresh panel" aria-label="Refresh panel"><i data-icon="reload"></i></button><button class="icon" id="work-close" aria-label="Close panel"><i data-icon="x"></i></button></div>
+    <div id="team-view"></div>
+    <div id="branch-view" hidden>
+    <p class="hint">This chat only. Git worktrees start detached. Stratacode never pushes automatically.</p>
+    <div id="work-list"></div>
+    </div>
+  </div>
+  <datalist id="codex-models"></datalist>
+  <dialog id="preferences" aria-labelledby="preferences-title">
+    <div class="between">
+      <h2 id="preferences-title">Settings</h2>
+      <button type="button" class="icon" aria-label="Close settings" data-close><i data-icon="x"></i></button>
+    </div>
+    <form id="master-form" autocomplete="off">
+      <label for="master">Master instruction</label>
+      <p id="master-help">Every chat, project and agent reads this on its next turn. Your selected providers receive it too, so leave out secrets.</p>
+      <textarea id="master" aria-describedby="master-help" rows="3" maxlength="4000" disabled placeholder="How should agents work across your projects?"></textarea>
+      <div class="actions"><span role="status" id="master-status"></span><button type="submit" id="master-save" class="primary" disabled>Save instruction</button></div>
+    </form>
+    <section aria-labelledby="preferences-tools">
+      <h3 id="preferences-tools">Agent tools</h3>
+      <button id="skills-open" class="preference-row" aria-haspopup="dialog" aria-label="Skills" aria-describedby="skills-help">
+        <i data-icon="notes"></i><span>Skills<small id="skills-help">Write reusable instructions and manage Codex skills.</small></span><i data-icon="chevron"></i>
+      </button>
+      <button id="mcp-open" class="preference-row" aria-haspopup="dialog" aria-label="MCP connections" aria-describedby="mcp-help">
+        <i data-icon="plug"></i><span>MCP connections<small id="mcp-help">Connect services and review the tools available to agents.</small></span><i data-icon="chevron"></i>
+      </button>
+    </section>
+    <section aria-labelledby="preferences-interface">
+      <h3 id="preferences-interface">Interface</h3>
+      <label class="preference-row" for="motion-choice">
+        <i data-icon="sliders"></i><span>Animations<small>Welcome cloud, menus and button feedback</small></span>
+        <select id="motion-choice" aria-label="Animations">
+          <option value="subtle">Subtle</option>
+          <option value="system">Follow Windows</option>
+          <option value="off">Off</option>
+        </select>
+      </label>
+      <button id="shortcuts" class="preference-row" aria-haspopup="dialog" aria-label="Keyboard shortcuts">
+        <i data-icon="keyboard"></i><span>Keyboard shortcuts</span><kbd>?</kbd><i data-icon="chevron"></i>
+      </button>
+    </section>
+    <p class="preferences-storage"><i data-icon="db"></i>Chats, instructions and run history are stored on this PC.</p>
+  </dialog>
+  <dialog id="library" aria-labelledby="library-title">
+    <div class="between"><h2 id="library-title">Skills &amp; connections</h2><button class="icon" aria-label="Close library" data-close><i data-icon="x"></i></button></div>
+    <div id="library-tabs">
+      <button data-library="local">My skills</button>
+      <button data-library="skills">Codex skills</button>
+      <button data-library="mcp">MCP connections</button>
+    </div>
+    <p id="library-help"></p>
+    <div id="library-access" hidden>
+      <label><input type="checkbox" id="agent-access" disabled aria-describedby="access-help"><strong>Agent access</strong></label>
+      <span id="access-state" role="status"></span>
+      <p id="access-help">Allow automatic skill and MCP use on new turns. Other providers can request skill instructions and tools marked read-only. Tool inputs and results may reach connected services and models. Service fees can apply.</p>
+    </div>
+    <div id="library-tools">
+      <input type="search" id="library-filter" aria-label="Filter library" placeholder="Search by name…" autocomplete="off">
+      <button id="library-add" class="secondary"><i data-icon="plus"></i>New skill</button>
+      <button id="mcp-add" class="secondary" hidden><i data-icon="plus"></i>Add server</button>
+      <button id="library-reload" class="icon" title="Read configuration again" aria-label="Refresh list"><i data-icon="reload"></i></button>
+    </div>
+    <p role="status" id="library-status"></p>
+    <div id="library-confirm" hidden>
+      <p id="library-confirm-label"></p>
+      <div class="actions">
+        <button id="library-confirm-cancel" class="flat">Cancel</button>
+        <button id="library-confirm-action" class="secondary" aria-describedby="library-confirm-label">Confirm</button>
+      </div>
+    </div>
+    <form id="mcp-form" hidden autocomplete="off" spellcheck="false">
+      <div class="mcp-fields">
+        <label>Server name<input id="mcp-name" required maxlength="128" pattern="[A-Za-z0-9_\-]+" title="Letters, numbers, underscores and hyphens" placeholder="project-docs"></label>
+        <label>Connection<select id="mcp-kind"><option value="add_url">Remote · HTTPS</option><option value="add_stdio">Local · stdio</option></select></label>
+      </div>
+      <label id="mcp-remote">Server URL<input id="mcp-url" type="url" maxlength="2048" required placeholder="https://example.com/mcp"></label>
+      <div id="mcp-local" hidden>
+        <label>Executable<input id="mcp-command" maxlength="1024" placeholder="Path to the trusted executable"></label>
+        <label>Arguments · one per line<textarea id="mcp-args" rows="3" maxlength="4096" placeholder="Enter each argument without shell quoting"></textarea></label>
+      </div>
+      <p>Codex stores this connection for all projects. Keep passwords, keys, tokens and private URLs out of these fields.</p>
+      <label id="mcp-warning"><input type="checkbox" id="mcp-trust" required><span id="mcp-trust-text"></span></label>
+      <div class="actions"><button type="button" class="flat" id="mcp-cancel">Cancel</button><button type="submit" id="mcp-save" class="primary">Add server</button></div>
+    </form>
+    <form id="skill-form" hidden autocomplete="off">
+      <label>Name<input id="skill-name" maxlength="80" required placeholder="Review a change"></label>
+      <label>Instructions<textarea id="skill-body" rows="6" maxlength="4000" required placeholder="Check the changes against each requirement and identify any missing tests."></textarea></label>
+      <div class="actions"><button type="button" class="flat" id="skill-delete">Delete</button><button type="button" class="flat" id="skill-cancel">Cancel</button><button class="primary" type="submit">Save skill</button></div>
+    </form>
+    <div id="library-items"></div>
+  </dialog>
+  <dialog id="space-dialog" aria-labelledby="space-title">
+    <form id="space-form" autocomplete="off">
+      <div class="between"><h2 id="space-title">Add project</h2><button type="button" class="icon" aria-label="Close" data-close><i data-icon="x"></i></button></div>
+      <div id="folder-selection" class="repo">
+        <i data-icon="folder"></i>
+        <input id="space-path" aria-label="Project folder" required placeholder="Select a folder" maxlength="2048">
+        <button id="space-browse" type="button">Browse</button>
+      </div>
+      <div class="space-identity">
+        <label class="field" id="space-name-field">Name<input id="space-name" maxlength="100" required placeholder="Project name"></label>
+        <button type="button" class="flat" id="project-notes" aria-label="Project instructions"><i data-icon="notes"></i>Project instructions<i data-icon="arrow"></i></button>
+      </div>
+      <p class="hint" id="space-hint">A main chat is created for this project. Add subchats to work on individual features.</p>
+      <div id="space-roles" hidden>
+        <div class="route-bar">
+          <label>
+            <span class="route-label"><i data-icon="plug"></i>Provider</span>
+            <span class="route-control"><select id="space-provider"></select><i data-icon="chevron"></i></span>
+          </label>
+          <label>
+            <span class="route-label"><i data-icon="users"></i>Agent limit</span>
+            <span class="route-control"><select id="space-limit"></select><i data-icon="chevron"></i></span>
+          </label>
+          <label>
+            <span class="route-label"><i data-icon="test"></i>Checks</span>
+            <span class="route-control"><select id="space-test"></select><i data-icon="chevron"></i></span>
+          </label>
+        </div>
+        <div class="role-fields">
+          <label class="field">Orchestrator<input id="space-model" required maxlength="128"><small>Plans the work and delegates tasks.</small></label>
+          <label class="field" id="space-advisor-field">Senior advisor<input id="space-advisor" required maxlength="128"><small>Handles hard tasks, retries and repairs.</small></label>
+          <label class="field" id="space-paid-advisor-field" hidden>Paid senior advisor<input id="space-advisor-model" data-models="model-list" placeholder="Search or enter vendor/model" maxlength="128" aria-describedby="space-models-status space-paid-hint" disabled><small>Handles escalations, repairs and every independent review.</small></label>
+          <label class="field" id="space-agent-field">Sub-agent<input id="space-agent" maxlength="128" placeholder="Same as orchestrator"><small>Choose auto or enter a model ID.</small></label>
+          <label class="field" id="space-worker-field" hidden>Paid worker model<input id="space-worker" data-models="model-list" placeholder="Search or enter vendor/model" maxlength="128" aria-describedby="space-models-status"><small>Uses OpenRouter credits.</small></label>
+          <label class="field">Call budget<input id="space-budget" type="number" min="5" max="200" required><small>Covers planning, workers, reviews and retries. Unused calls stay unused.</small></label>
+        </div>
+        <div class="paid-roles" id="space-mixed-option" role="group" aria-label="Paid OpenRouter roles">
+          <span>OpenRouter credits</span>
+          <label class="check"><input type="checkbox" id="space-paid-advisor" aria-controls="space-paid-advisor-field">Paid senior advisor</label>
+          <label class="check"><input type="checkbox" id="space-mixed" aria-controls="space-worker-field">Paid worker</label>
+        </div>
+
+        <button type="button" id="space-models" class="flat" hidden><i data-icon="reload"></i>Refresh models</button>
+        <p class="hint" id="space-models-status" role="status" hidden></p>
+        <p class="hint" id="space-paid-hint" hidden>One worker at a time. Each run requires a USD limit and separate approval. Saving these settings starts no calls. Scheduled coding requires a subscription-only team.</p>
+        <div class="cost-launch">
+          <span id="rate-space"></span>
+          <button type="button" id="estimate-space" aria-haspopup="dialog"><i data-icon="chart"></i>Estimate cost</button>
+        </div>
+      </div>
+      <p role="alert" id="space-error" hidden></p>
+      <div class="actions">
+        <button type="button" class="secondary" data-close>Cancel</button>
+        <button type="submit" class="primary" id="space-save">Add project</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="viewer" aria-label="Photo viewer">
+    <div class="between"><span id="photo-name"></span><button id="photo-zoom" class="flat">Zoom in</button><button class="icon" aria-label="Close photo" id="photo-close"><i data-icon="x"></i></button></div>
+    <div id="photo-stage"><img id="photo-full" alt=""></div>
+  </dialog>
+  <dialog id="chat-confirm" aria-labelledby="chat-confirm-title">
+    <form method="dialog">
+      <h2 id="chat-confirm-title">Send through ChatGPT?</h2>
+      <p id="chat-sharing"></p>
+      <label class="check"><input id="chat-consent" type="checkbox" required><span>I authorize this chat for this session using my personal subscription with paid credits, automatic recharge and overages off.</span></label>
+      <div class="actions">
+        <button value="cancel" formnovalidate class="secondary" autofocus>Cancel</button>
+        <button value="ok" id="chat-accept" class="primary">Send message</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="confirm" aria-labelledby="confirm-title">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <p id="billing"></p>
+      <p id="paid-review" hidden></p>
+      <label class="check" id="regular-consent"><input type="checkbox" id="consent" required><span id="consent-label"></span></label>
+      <label class="check" id="paid-check" hidden><input type="checkbox" id="paid-consent"><span id="paid-label"></span></label>
+      <label id="trust" class="check"><input type="checkbox" id="trusted"><span></span></label>
+      <div class="actions">
+        <button value="cancel" formnovalidate class="secondary" autofocus>Cancel</button>
+        <button value="ok" class="primary" id="accept">Start run</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="reuse-setup" aria-labelledby="reuse-title">
+    <form method="dialog">
+      <h2 id="reuse-title">Reuse this setup?</h2>
+      <p>This replaces your current draft with the original task, project and run settings. Later instructions remain in this run. Review the setup and make any changes before starting a new run.</p>
+      <div class="actions">
+        <button value="cancel" class="secondary" autofocus>Cancel</button>
+        <button value="ok" class="primary">Load into composer</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="help" aria-labelledby="help-title">
+    <form method="dialog">
+      <div class="between"><h2 id="help-title">Keyboard shortcuts</h2><button class="icon" aria-label="Close"><i data-icon="x"></i></button></div>
+      <dl>
+        <dt>New chat</dt><dd><kbd>Ctrl N</kbd></dd>
+        <dt>Switch between chat and code</dt><dd><kbd>Ctrl Shift C</kbd></dd>
+        <dt>New line in a draft</dt><dd><kbd>Shift Enter</kbd></dd>
+        <dt>Send now</dt><dd><kbd>Enter</kbd> or left-click Send</dd>
+        <dt>Queue a message or run update</dt><dd><kbd>Ctrl Enter</kbd> or right-click Send</dd>
+        <dt>Toggle sidebar</dt><dd><kbd>Ctrl B</kbd></dd>
+        <dt>Command palette</dt><dd><kbd>Ctrl K</kbd></dd>
+        <dt>Next or previous panel</dt><dd><kbd>F6</kbd> <kbd>Shift F6</kbd></dd>
+        <dt>Pin lines in a coding request</dt><dd><code>@file.rs#L5-L12</code></dd>
+        <dt>Close dialog or search</dt><dd><kbd>Esc</kbd></dd>
+      </dl>
+    </form>
+  </dialog>
+</body>
+</html>
