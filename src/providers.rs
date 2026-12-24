@@ -75,7 +75,7 @@ pub fn catalog() -> Vec<Value> {
         manual(
             "antigravity",
             "Google Antigravity",
-            "Manual exchange. Turn off Use AI Credits and check /usage before sending.",
+            "Manual exchange. Turn off automatic credit use and check /usage before sending.",
         ),
         manual(
             "claude",
