@@ -12,7 +12,7 @@ import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime
 import { isElectron } from "../../env";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
-import { cn } from "../../lib/utils";
+import { cn, isWindowsPlatform } from "../../lib/utils";
 import { ensureLocalApi } from "../../localApi";
 import { useDesktopUpdateState } from "../../state/desktopUpdate";
 import { usePrimaryManagedPolicy } from "../../state/managedPolicy";
@@ -29,6 +29,7 @@ import {
   installDesktopUpdate,
   isDesktopUpdateButtonDisabled,
   manualUpdateGuidance,
+  windowsUpdateGuidance,
   resolveDesktopUpdateButtonAction,
   shouldShowArm64IntelBuildWarning,
 } from "../desktopUpdate.logic";
@@ -241,6 +242,7 @@ function ManualUpdateNotice({
   const messages = useMessages();
   const [dismissed, dismiss] = useLocalStorage("t3code:dismissed-manual-update", "", Schema.String);
   if (dismissed === version) return null;
+  const windows = isWindowsPlatform(navigator.platform);
   const title = gt`Update ${{ version }} available`;
   return (
     <SidebarMenuItem data-sidebar-update="" className="ms-auto shrink-0">
@@ -258,16 +260,22 @@ function ManualUpdateNotice({
         </PopoverTrigger>
         <PopoverPopup side="top" align="end" width="md">
           <PopoverTitle>{title}</PopoverTitle>
-          <p className="mt-2 text-sm text-muted-foreground">{messages(manualUpdateGuidance)}</p>
+          <p className="mt-2 text-sm text-muted-foreground">
+            {messages(windows ? windowsUpdateGuidance : manualUpdateGuidance)}
+          </p>
           <div className="mt-3 flex justify-end gap-2">
             <Button size="sm" variant="ghost" onClick={() => dismiss(version)}>
               <T>Dismiss</T>
             </Button>
             <Button
               size="sm"
-              onClick={() => void ensureLocalApi().shell.openExternal(desktopDownloadPage(channel))}
+              onClick={() =>
+                void ensureLocalApi().shell.openExternal(
+                  desktopDownloadPage(channel, windows ? version : undefined),
+                )
+              }
             >
-              <T>Open downloads</T>
+              {windows ? <T>Download ZIP</T> : <T>Open downloads</T>}
             </Button>
           </div>
         </PopoverPopup>

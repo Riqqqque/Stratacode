@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 import type { DesktopUpdateState } from "@t3tools/contracts";
+import { desktopDownloadPage } from "@t3tools/shared/cliRelease";
 
 import {
   getDesktopUpdateButtonTooltip,
   getDesktopUpdateActionError,
+  getDesktopUpdateReleaseUrl,
   installDesktopUpdate,
   resolveDesktopUpdateButtonAction,
 } from "./desktopUpdate.logic";
@@ -28,6 +30,16 @@ const baseState: DesktopUpdateState = {
 };
 
 describe("desktop update button state", () => {
+  it("links to the exact stable Windows archive or the Stratacode releases page", () => {
+    const releases = "https://github.com/Riqqqque/Stratacode/releases";
+    expect(desktopDownloadPage("latest", "0.5.8")).toBe(
+      `${releases}/download/v0.5.8/Stratacode-Windows-x64.zip`,
+    );
+    expect(desktopDownloadPage("latest", "../bad")).toBe(`${releases}/latest`);
+    expect(desktopDownloadPage("nightly", "0.5.8")).toBe(`${releases}/latest`);
+    expect(getDesktopUpdateReleaseUrl("0.5.8", "")).toBe(`${releases}/tag/v0.5.8`);
+  });
+
   it("explains a restart refused because the downloaded version changed", () => {
     const result = {
       accepted: false,

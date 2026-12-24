@@ -11,6 +11,8 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import { vi } from "vite-plus/test";
+import { windowsReleaseVersion } from "./windowsRelease.ts";
 
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
@@ -35,6 +37,111 @@ const nextPublishedState = (emit: () => void) =>
   });
 
 describe("DesktopUpdates", () => {
+  const release = {
+    tag_name: "v1.2.4",
+    draft: false,
+    prerelease: false,
+    assets: [
+      {
+        name: "Stratacode-Windows-x64.zip",
+        state: "uploaded",
+        size: 12000,
+        browser_download_url:
+          "https://github.com/Riqqqque/Stratacode/releases/download/v1.2.4/Stratacode-Windows-x64.zip",
+      },
+    ],
+  };
+
+  it("requires a published Windows ZIP for the exact stable release and repository", () => {
+    assert.equal(windowsReleaseVersion(release), "1.2.4");
+    for (const invalid of [
+      null,
+      {},
+      { ...release, draft: true },
+      { ...release, prerelease: true },
+      { ...release, tag_name: "v1.2.4-beta" },
+      { ...release, tag_name: "v1.2.5" },
+      { ...release, assets: [] },
+      { ...release, assets: [{ ...release.assets[0], size: 0 }] },
+      { ...release, assets: [{ ...release.assets[0], state: "starter" }] },
+      {
+        ...release,
+        assets: [{ ...release.assets[0], browser_download_url: "https://example.org/download" }],
+      },
+    ])
+      assert.isUndefined(windowsReleaseVersion(invalid));
+  });
+
+  it.effect("checks Stratacode releases on Windows without downloading or restarting", () => {
+    const harness = makeHarness({
+      platform: "win32",
+      savedChannel: "nightly",
+      env: { T3CODE_DESKTOP_MOCK_UPDATES: "false" },
+    });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const request = vi
+          .spyOn(globalThis, "fetch")
+          .mockResolvedValueOnce(Response.json(release))
+          .mockResolvedValueOnce(Response.json(release, { status: 429 }))
+          .mockResolvedValueOnce(Response.json(release))
+          .mockRejectedValueOnce(new Error("offline"));
+        try {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          const offer = (yield* updates.check("web-ui")).state;
+          assert.equal(offer.status, "manual");
+          assert.equal(offer.channel, "latest");
+          assert.equal(offer.availableVersion, "1.2.4");
+          assert.equal(
+            request.mock.calls[0]?.[0],
+            "https://api.github.com/repos/Riqqqque/Stratacode/releases/latest",
+          );
+          assert.equal(request.mock.calls[0]?.[1]?.credentials, "omit");
+          assert.equal(request.mock.calls[0]?.[1]?.redirect, "error");
+          assert.isFalse((yield* updates.download).accepted);
+          assert.isFalse((yield* updates.install).accepted);
+          const throttled = (yield* updates.check("poll")).state;
+          assert.equal(throttled.status, "manual");
+          assert.include(throttled.message ?? "", "limited");
+          assert.isNull((yield* updates.check("menu")).state.message);
+          assert.equal((yield* updates.check("menu")).state.availableVersion, "1.2.4");
+          assert.equal(harness.checkCount(), 0);
+          assert.equal(harness.downloadCount(), 0);
+          assert.equal(harness.quitAndInstalls(), 0);
+        } finally {
+          request.mockRestore();
+        }
+      }),
+    ).pipe(Effect.provide(harness.layer));
+  });
+
+  it.effect("does not offer a downgrade or report an unavailable release as up to date", () => {
+    const harness = makeHarness({
+      platform: "win32",
+      appVersion: "1.2.5",
+      env: { T3CODE_DESKTOP_MOCK_UPDATES: "false" },
+    });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const request = vi
+          .spyOn(globalThis, "fetch")
+          .mockResolvedValueOnce(Response.json(release))
+          .mockResolvedValueOnce(new Response(null, { status: 404 }))
+          .mockResolvedValueOnce(new Response("x".repeat(512 * 1024 + 1)));
+        try {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          assert.equal((yield* updates.check("web-ui")).state.status, "up-to-date");
+          assert.equal((yield* updates.check("web-ui")).state.status, "error");
+          assert.equal((yield* updates.check("web-ui")).state.status, "error");
+        } finally {
+          request.mockRestore();
+        }
+      }),
+    ).pipe(Effect.provide(harness.layer));
+  });
+
   it.effect("updates Linux .deb installs and leaves other non-AppImage installs off", () =>
     Effect.gen(function* () {
       const linuxState = (packageType: string | undefined) =>

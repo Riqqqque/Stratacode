@@ -3335,6 +3335,67 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  it.effect.each([
+    "completed",
+    "inProgress",
+    "interrupted",
+    "changed",
+    "goal",
+    "missing",
+    "wrong-copy",
+  ] as const)("checks saved history for a locked Codex chat: %s", (state) =>
+    Effect.gen(function* () {
+      let reads = 0;
+      let forks = 0;
+      const { thread, harness } = yield* openCodexHarness({
+        scenario: "codex-writer-continuation",
+        client: {
+          onRequest: (method, params, _ctrl, fallback) => {
+            if (method === "thread/goal/get") {
+              return Effect.succeed({ goal: state === "goal" ? { status: "active" } : null });
+            }
+            if (method === "thread/turns/list") {
+              const copied = (params as { threadId: string }).threadId === "copied";
+              const changed = copied ? state === "wrong-copy" : ++reads > 1 && state === "changed";
+              const status =
+                state === "inProgress" || state === "interrupted" ? state : "completed";
+              return Effect.succeed({
+                data: state === "missing" ? [] : [{ id: changed ? "other" : "last", status }],
+                nextCursor: null,
+              });
+            }
+            if (method === "thread/fork") {
+              forks++;
+              assert.equal((params as { lastTurnId: string }).lastTurnId, "last");
+              return Effect.succeed({
+                thread: {
+                  id: "copied",
+                  forkedFromId: (params as { threadId: string }).threadId,
+                  createdAt: 1782622450,
+                  updatedAt: 1782622450,
+                },
+              });
+            }
+            return fallback();
+          },
+        },
+      });
+      const result = yield* Effect.result(
+        harness.session.forkThread({
+          sourceProviderThread: thread.currentProviderThread(),
+          targetThreadId: thread.threadId,
+          requireCompletedHead: true,
+        }),
+      );
+      assert.equal(forks, ["completed", "changed", "wrong-copy"].includes(state) ? 1 : 0);
+      if (state === "completed") {
+        assert.equal(result._tag, "Success");
+        if (result._tag === "Success")
+          assert.equal(result.success.nativeThreadRef?.nativeId, "copied");
+      } else assert.equal(result._tag, "Failure");
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("reports a thread another Codex client is writing to as in use", () =>
     Effect.gen(function* () {
       const { thread, nativeThreadId } = yield* openCodexHarness({

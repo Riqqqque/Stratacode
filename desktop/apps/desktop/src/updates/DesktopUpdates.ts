@@ -50,6 +50,7 @@ import {
 } from "./releaseNotes.ts";
 import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
+import { checkWindowsRelease } from "./windowsRelease.ts";
 import {
   createInitialDesktopUpdateState,
   reduceDesktopUpdateStateOnCheckFailure,
@@ -506,20 +507,30 @@ export const make = Effect.gen(function* () {
   );
   // AUR also unpacks AppImages. Leave system-owned copies to their package manager.
   const userId = yield* HostProcess.UserId;
+  // Portable Windows builds have no installer or electron-updater feed. Only check
+  // published Stratacode ZIPs. An administrator's update policy still wins.
+  const windowsRelease =
+    environment.platform === "win32" &&
+    environment.runtimeInfo.appArch === "x64" &&
+    !mockUpdates &&
+    policy.feedUrl === undefined;
   const manualInstall =
-    (mockUpdates || officialFeed) &&
-    environment.platform === "linux" &&
-    environment.isPackaged &&
-    !isDebPackage &&
-    Option.isNone(config.appImagePath) &&
-    policy.message === null &&
-    policy.feedUrl === undefined &&
-    userId !== undefined &&
-    userId !== 0 &&
-    (yield* fileSystem.stat(environment.path.join(environment.resourcesPath, "..", "AppRun")).pipe(
-      Effect.map((info) => info.type === "File" && Option.contains(info.uid, userId)),
-      Effect.orElseSucceed(() => false),
-    ));
+    windowsRelease ||
+    ((mockUpdates || officialFeed) &&
+      environment.platform === "linux" &&
+      environment.isPackaged &&
+      !isDebPackage &&
+      Option.isNone(config.appImagePath) &&
+      policy.message === null &&
+      policy.feedUrl === undefined &&
+      userId !== undefined &&
+      userId !== 0 &&
+      (yield* fileSystem
+        .stat(environment.path.join(environment.resourcesPath, "..", "AppRun"))
+        .pipe(
+          Effect.map((info) => info.type === "File" && Option.contains(info.uid, userId)),
+          Effect.orElseSucceed(() => false),
+        )));
 
   const resolveDisabledReason = Effect.sync(() => {
     return Option.fromNullishOr(
@@ -533,7 +544,10 @@ export const make = Effect.gen(function* () {
         manualInstall,
         disabledByEnv: config.disableAutoUpdate,
         hasUpdateFeedConfig:
-          Option.isSome(appUpdateYmlConfig) || mockUpdates || policy.feedUrl !== undefined,
+          windowsRelease ||
+          Option.isSome(appUpdateYmlConfig) ||
+          mockUpdates ||
+          policy.feedUrl !== undefined,
       }),
     );
   });
@@ -541,11 +555,13 @@ export const make = Effect.gen(function* () {
   // Without nightly, an install on that channel stays put until its user picks stable: moving it
   // silently would be a downgrade nobody asked for, and checking nightly would break the policy.
   const channelBlockedReason = (channel: DesktopUpdateChannel): Option.Option<string> =>
-    channel === "nightly" && !policy.allowNightly
-      ? Option.some(
-          `${policy.message ?? "Nightly updates are turned off on this machine."} Switch to the stable channel to keep getting updates.`,
-        )
-      : Option.none();
+    channel === "nightly" && windowsRelease
+      ? Option.some("Stratacode for Windows uses stable releases.")
+      : channel === "nightly" && !policy.allowNightly
+        ? Option.some(
+            `${policy.message ?? "Nightly updates are turned off on this machine."} Switch to the stable channel to keep getting updates.`,
+          )
+        : Option.none();
 
   const offerable = (version: string, state: DesktopUpdateState) =>
     Ref.get(releaseFloorRef).pipe(
@@ -685,6 +701,31 @@ export const make = Effect.gen(function* () {
         yield* setState(reduceDesktopUpdateStateOnCheckStart(state, yield* currentIsoTimestamp));
       }
       yield* logUpdaterInfo("checking for updates", { reason });
+
+      if (windowsRelease) {
+        const release = yield* checkWindowsRelease;
+        const checkedAt = yield* currentIsoTimestamp;
+        if ("error" in release) {
+          yield* Ref.set(lastCheckFailedRef, true);
+          yield* setState(
+            state.status === "manual"
+              ? { ...state, checkedAt, message: release.error }
+              : reduceDesktopUpdateStateOnCheckFailure(state, release.error, checkedAt),
+          );
+          yield* logUpdaterWarning(release.error);
+        } else {
+          yield* Ref.set(lastCheckFailedRef, false);
+          yield* setState(
+            (yield* offerable(release.version, state))
+              ? {
+                  ...reduceDesktopUpdateStateOnUpdateAvailable(state, release.version, checkedAt),
+                  status: "manual",
+                }
+              : yield* noOfferState(state, checkedAt),
+          );
+        }
+        return true;
+      }
 
       return yield* runUpdaterCheck(allowDowngrade).pipe(
         Effect.andThen(Ref.set(lastCheckFailedRef, false)),
@@ -1559,6 +1600,7 @@ export const make = Effect.gen(function* () {
       }
 
       const settings = yield* desktopSettings.get;
+      const channel = windowsRelease ? "latest" : settings.updateChannel;
       const disabledReason = yield* resolveDisabledReason;
       // A blocked nightly channel still lets the user switch back to stable, so it stays updatable.
       yield* Ref.set(
@@ -1567,8 +1609,8 @@ export const make = Effect.gen(function* () {
       );
       yield* setState(
         yield* baseUpdateState(
-          settings.updateChannel,
-          Option.orElse(disabledReason, () => channelBlockedReason(settings.updateChannel)),
+          channel,
+          Option.orElse(disabledReason, () => channelBlockedReason(channel)),
         ),
       );
       if (Option.isSome(disabledReason)) {
@@ -1585,6 +1627,7 @@ export const make = Effect.gen(function* () {
         return;
       }
       yield* Ref.set(updaterConfiguredRef, true);
+      if (windowsRelease) return yield* startUpdatePollers;
 
       yield* electronUpdater.setAutoDownload(false);
       yield* electronUpdater.setAutoInstallOnAppQuit(false);
@@ -1684,7 +1727,7 @@ export const make = Effect.gen(function* () {
           return yield* Ref.get(updateStateRef);
         }
 
-        yield* applyAutoUpdaterChannel(nextChannel);
+        if (!windowsRelease) yield* applyAutoUpdaterChannel(nextChannel);
         // Only leaving the running build's track can need an older release.
         yield* checkForUpdates(
           "channel-change",

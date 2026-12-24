@@ -103,10 +103,15 @@ export function desktopUpdateChannelOf(version: string): "latest" | "nightly" {
   return cliReleaseChannelOf(version) === "nightly" ? "nightly" : "latest";
 }
 
-export function desktopDownloadPage(channel: "latest" | "nightly"): string {
-  return channel === "nightly"
-    ? "https://t3.codes/download?channel=nightly"
-    : "https://t3.codes/download";
+export const DESKTOP_RELEASE_REPOSITORY = "Riqqqque/Stratacode";
+export const WINDOWS_RELEASE_ASSET = "Stratacode-Windows-x64.zip";
+export const stableDesktopVersion = /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/u;
+
+export function desktopDownloadPage(channel: "latest" | "nightly", version?: string): string {
+  const base = `https://github.com/${DESKTOP_RELEASE_REPOSITORY}/releases`;
+  return channel === "latest" && version && stableDesktopVersion.test(version)
+    ? `${base}/download/v${version}/${WINDOWS_RELEASE_ASSET}`
+    : `${base}/latest`;
 }
 
 /**

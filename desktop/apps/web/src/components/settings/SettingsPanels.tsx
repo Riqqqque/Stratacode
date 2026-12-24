@@ -50,6 +50,7 @@ import {
   getDesktopUpdateDisabledReason,
   isDesktopUpdateButtonDisabled,
   manualUpdateGuidance,
+  windowsUpdateGuidance,
   resolveDesktopUpdateButtonAction,
 } from "../../components/desktopUpdate.logic";
 import { ProviderModelPicker } from "../chat/ProviderModelPicker";
@@ -91,7 +92,7 @@ import {
   resolveThreadDetailsVisibility,
   RESET_THREAD_DETAILS_ITEMS,
 } from "../chat/threadDetailsItems";
-import { isMacPlatform } from "../../lib/utils";
+import { isMacPlatform, isWindowsPlatform } from "../../lib/utils";
 import {
   useEnvironmentProvidersIgnoringCheckedAt,
   useEnvironments,
@@ -191,6 +192,7 @@ function AboutVersionSection() {
   const checkProviderUpdates = useCheckProviderUpdates();
 
   const hasDesktopBridge = typeof window !== "undefined" && Boolean(window.desktopBridge);
+  const windows = hasDesktopBridge && isWindowsPlatform(navigator.platform);
   const selectedUpdateChannel = updateState?.channel ?? "latest";
   // The desktop updates this machine, whose policy the primary environment reports.
   const primaryPolicy = usePrimaryManagedPolicy();
@@ -243,11 +245,11 @@ function AboutVersionSection() {
     }
 
     if (typeof bridge.checkForUpdate !== "function") return;
-    void checkProviderUpdates();
+    if (!windows) void checkProviderUpdates();
     void bridge
       .checkForUpdate()
       .then((result) => {
-        if (!result.checked) {
+        if (!result.checked || result.state.status === "error") {
           toastManager.add(
             stackedThreadToast({
               type: "error",
@@ -300,19 +302,30 @@ function AboutVersionSection() {
     updateState?.status === "manual" && updateState.availableVersion && !updatesDenial ? (
       <>
         {gt`Update ${{ version: updateState.availableVersion }} available`}.{" "}
-        {messages(manualUpdateGuidance)}{" "}
+        {messages(windows ? windowsUpdateGuidance : manualUpdateGuidance)}{" "}
         <Button
           size="xs"
           variant="link"
           onClick={() =>
-            void ensureLocalApi().shell.openExternal(desktopDownloadPage(updateState.channel))
+            void ensureLocalApi().shell.openExternal(
+              desktopDownloadPage(
+                updateState.channel,
+                windows ? (updateState.availableVersion ?? undefined) : undefined,
+              ),
+            )
           }
         >
-          <T>Open downloads</T>
+          {windows ? <T>Download ZIP</T> : <T>Open downloads</T>}
         </Button>
       </>
+    ) : updateState?.status === "error" && updateState.message && !updatesDenial ? (
+      updateState.message
     ) : updateState?.enabled === false && disabledReason === null ? (
-      messages(manualUpdateGuidance)
+      windows ? (
+        gt`Stratacode checks GitHub for stable Windows releases. Downloads only start when you choose them.`
+      ) : (
+        messages(manualUpdateGuidance)
+      )
     ) : action === "download" || action === "install" ? (
       gt`Update available.`
     ) : (
@@ -344,7 +357,7 @@ function AboutVersionSection() {
           </Tooltip>
         }
       />
-      {hasDesktopBridge ? (
+      {hasDesktopBridge && !windows ? (
         <SettingsRow
           {...setting("update-track")}
           description={
@@ -449,7 +462,7 @@ function AboutVersionSection() {
           }
         />
       ) : null}
-      {hasDesktopBridge ? <CliCommandSettingsRow /> : null}
+      {hasDesktopBridge && !windows ? <CliCommandSettingsRow /> : null}
       {switchChannel === null ? null : (
         <UpdateTrackSwitchDialog channel={switchChannel} onClose={() => setSwitchChannel(null)} />
       )}
@@ -2464,13 +2477,7 @@ export function AboutSettingsPanel() {
             }
           />
         ) : null}
-        {isElectron ? (
-          <SettingsRow
-            id={setting("app-version").id}
-            title={<AboutVersionTitle />}
-            description={gt`Stratacode is an independent, unofficial build. Install updates manually.`}
-          />
-        ) : HOSTED_APP_CHANNEL ? (
+        {isElectron || HOSTED_APP_CHANNEL ? (
           <AboutVersionSection />
         ) : (
           <>

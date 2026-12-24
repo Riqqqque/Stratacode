@@ -96,7 +96,9 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
         version === null
           ? m(msg("A new version of Stratacode is ready to install."))
           : m(msg`Stratacode ${{ version }} is ready to install.`),
-      detail: m(msg("Stratacode will restart to install it. Any running tasks will be interrupted.")),
+      detail: m(
+        msg("Stratacode will restart to install it. Any running tasks will be interrupted."),
+      ),
       buttons: [m(msg({ context: "button, restarts the app" })`Restart`), m(msg("Later"))],
       defaultId: 0,
       cancelId: 1,
@@ -118,22 +120,34 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
       buttons: [m(msg("OK"))],
     });
   } else if (updateState.status === "manual" && updateState.availableVersion) {
+    const windows = (yield* DesktopEnvironment.DesktopEnvironment).platform === "win32";
     const { response } = yield* electronDialog.showMessageBox({
       type: "info",
       title: m(msg("Manual update required")),
       message: m(msg`Stratacode ${{ version: updateState.availableVersion }} is available.`),
-      detail: m(
-        msg(
-          "This copy can’t install updates. Run the AppImage directly or install the .deb on Ubuntu or Debian.",
-        ),
-      ),
-      buttons: [m(msg("Open downloads")), m(msg("Later"))],
+      detail: windows
+        ? m(
+            msg(
+              "Download the Windows ZIP. When your tasks finish, quit Stratacode, extract the ZIP to a new folder and open Stratacode.exe. Your profile stays on this PC.",
+            ),
+          )
+        : m(
+            msg(
+              "This copy can’t install updates. Run the AppImage directly or install the .deb on Ubuntu or Debian.",
+            ),
+          ),
+      buttons: [windows ? m(msg("Download ZIP")) : m(msg("Open downloads")), m(msg("Later"))],
       defaultId: 0,
       cancelId: 1,
     });
     if (response === 0) {
       const shell = yield* ElectronShell.ElectronShell;
-      yield* shell.openExternal(desktopDownloadPage(updateState.channel));
+      yield* shell.openExternal(
+        desktopDownloadPage(
+          updateState.channel,
+          windows ? updateState.availableVersion : undefined,
+        ),
+      );
     }
   } else if (updateState.status === "available") {
     const { response } = yield* electronDialog.showMessageBox({

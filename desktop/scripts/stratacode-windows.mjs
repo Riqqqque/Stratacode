@@ -10,7 +10,10 @@ if (!kit || !work) throw Error("Pass the toolkit and a new empty staging path");
 const requireKit = NodeModule.createRequire(NodePath.resolve(kit, "package.json"));
 const asar = requireKit("@electron/asar");
 const { rcedit } = requireKit("rcedit");
-const version = process.env.APP_VERSION || "0.5.6";
+const version = process.env.APP_VERSION || "0.5.8";
+// The optional Cursor SDK is installed by its users, outside public distributions.
+const publicBuild = process.env.STRATACODE_PUBLIC_BUILD === "1";
+const includeRuntime = (file) => !publicBuild || !file.split(NodePath.sep).includes("@cursor");
 const root = NodePath.join(import.meta.dirname, "..");
 const electron = NodePath.join(root, "apps/desktop/node_modules/electron/dist");
 const icon = NodePath.join(root, "apps/web/public/favicon.ico");
@@ -60,7 +63,7 @@ for (const [name, hash] of Object.entries(hashes)) {
   const dir = NodePath.resolve(work, name);
   for (const entry of asar.listPackage(archive)) {
     const rel = entry.slice(1);
-    if (!rel.startsWith("node_modules" + NodePath.sep)) continue;
+    if (!rel.startsWith("node_modules" + NodePath.sep) || !includeRuntime(rel)) continue;
     const file = NodePath.resolve(dir, rel);
     const stat = asar.statFile(archive, rel);
     if (stat.link || !file.startsWith(dir + NodePath.sep)) throw Error("Invalid dependency path");
@@ -100,7 +103,12 @@ for (const [name, hash] of Object.entries(hashes)) {
   });
 }
 for (const part of ["resource-monitor", "node_modules"])
-  copy(NodePath.join(source, part), NodePath.join(resources, part));
+  copy(NodePath.join(source, part), NodePath.join(resources, part), includeRuntime);
+if (publicBuild)
+  copy(
+    NodePath.join(root, "apps/web/dist/third-party-licenses.json"),
+    NodePath.join(output, "third-party-licenses.json"),
+  );
 copy(NodePath.join(root, "LICENSE"), NodePath.join(output, "LICENSE-base.txt"));
 copy(NodePath.join(root, "TRADEMARK.md"), NodePath.join(output, "TRADEMARK.md"));
 NodeFS.writeFileSync(

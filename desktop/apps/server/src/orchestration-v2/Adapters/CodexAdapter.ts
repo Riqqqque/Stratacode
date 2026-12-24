@@ -11164,13 +11164,42 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             function* (threadInput) {
               const threadId = yield* getNativeThreadId(threadInput.sourceProviderThread);
               const boundary = yield* resolveCodexForkBoundary(threadInput);
+              const continuation = threadInput.requireCompletedHead === true;
+              const unstable = () =>
+                toProtocolError("Codex history is not at a stable completed turn.");
+              const readHead = Effect.fn("CodexAdapter.readCompletedHead")(function* (id: string) {
+                const page = yield* client
+                  .request("thread/turns/list", {
+                    threadId: id,
+                    limit: 1,
+                    sortDirection: "desc",
+                    itemsView: "summary",
+                  })
+                  .pipe(withAppServerDeadline("thread/turns/list"));
+                const head = page.data[0];
+                // Other processes can report a running turn as interrupted.
+                if (!head?.id || head.status !== "completed") return yield* unstable();
+                return head.id;
+              });
+              let lastTurnId = boundary.lastTurnId;
+              if (continuation) {
+                yield* ensureInitialized;
+                const { goal } = yield* client.request("thread/goal/get", { threadId }).pipe(
+                  withAppServerDeadline("thread/goal/get"),
+                  Effect.catchIf(isCodexGoalsUnsupportedError, () =>
+                    Effect.succeed({ goal: null }),
+                  ),
+                );
+                if (goal != null && goal.status !== "complete") return yield* unstable();
+                lastTurnId = yield* readHead(threadId);
+              }
               const mcpServerNames = yield* readMcpServerNames(threadInput.runtimePolicy?.cwd);
               const forkBackgroundCompaction = yield* backgroundCompactionEnabled;
               const mcpSession = yield* mcpSessions.read(threadInput.targetThreadId);
               const fork = client.request("thread/fork", {
                 threadId,
                 excludeTurns: true,
-                ...(boundary.lastTurnId === undefined ? {} : { lastTurnId: boundary.lastTurnId }),
+                ...(lastTurnId === undefined ? {} : { lastTurnId }),
                 ...codexThreadRuntimeParams({
                   backgroundCompaction: forkBackgroundCompaction,
                   lateBackgroundCompaction: supportsCompactionThreshold,
@@ -11193,17 +11222,23 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               });
               const response = yield* ensureInitialized.pipe(
                 Effect.andThen(
-                  fork.pipe(
-                    Effect.catchTags({
-                      CodexAppServerRequestError: (cause) =>
-                        /\bsession \S+ is archived\b|\bcodex unarchive\b/i.test(cause.errorMessage)
-                          ? client.raw.request("thread/unarchive", { threadId }).pipe(
-                              Effect.tap(() => Effect.sync(() => archivedThreads.delete(threadId))),
-                              Effect.andThen(fork),
+                  continuation
+                    ? fork.pipe(withAppServerDeadline("thread/fork"))
+                    : fork.pipe(
+                        Effect.catchTags({
+                          CodexAppServerRequestError: (cause) =>
+                            /\bsession \S+ is archived\b|\bcodex unarchive\b/i.test(
+                              cause.errorMessage,
                             )
-                          : Effect.fail(cause),
-                    }),
-                  ),
+                              ? client.raw.request("thread/unarchive", { threadId }).pipe(
+                                  Effect.tap(() =>
+                                    Effect.sync(() => archivedThreads.delete(threadId)),
+                                  ),
+                                  Effect.andThen(fork),
+                                )
+                              : Effect.fail(cause),
+                        }),
+                      ),
                 ),
                 Effect.mapError(
                   (cause) =>
@@ -11214,6 +11249,16 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     }),
                 ),
               );
+              // A second writer may advance during the copy. Never prompt a stale or unrelated copy.
+              if (
+                continuation &&
+                (!response.thread.id ||
+                  response.thread.id === threadId ||
+                  response.thread.forkedFromId !== threadId ||
+                  (yield* readHead(response.thread.id)) !== lastTurnId ||
+                  (yield* readHead(threadId)) !== lastTurnId)
+              )
+                return yield* unstable();
               recordLoad(
                 response.thread.id,
                 mcpServerNames,

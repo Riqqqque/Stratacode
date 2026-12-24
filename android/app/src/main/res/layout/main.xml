@@ -1,0 +1,46 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="48dp"
+        android:gravity="center_vertical" android:paddingStart="18dp" android:paddingEnd="2dp">
+        <ImageView android:layout_width="32dp" android:layout_height="32dp" android:src="@drawable/cloud" android:contentDescription="@null"/>
+        <TextView android:id="@+id/header" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:layout_marginStart="10dp" android:text="@string/app_name" android:textSize="16sp" android:fontFamily="sans-serif-medium" android:textColor="#F5F6F8" android:maxLines="1" android:ellipsize="middle"/>
+        <ImageButton android:id="@+id/options" android:layout_width="48dp" android:layout_height="48dp"
+            android:background="?android:attr/selectableItemBackgroundBorderless" android:src="@android:drawable/ic_menu_more"
+            android:contentDescription="@string/actions"/>
+    </LinearLayout>
+    <ProgressBar android:id="@+id/loading" style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent" android:layout_height="2dp" android:visibility="gone" android:contentDescription="@string/loading"/>
+    <FrameLayout android:id="@+id/content" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+        <FrameLayout android:id="@+id/browser" android:layout_width="match_parent" android:layout_height="match_parent"/>
+        <ScrollView android:id="@+id/setup" android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical"
+                android:padding="24dp" android:gravity="center_vertical">
+                <TextView android:id="@+id/title" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="@string/welcome_title" android:textColor="#FAFAFA" android:textSize="30sp" android:letterSpacing="-0.025"
+                    android:fontFamily="sans-serif-medium"/>
+                <TextView android:id="@+id/intro" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp" android:text="@string/welcome_copy" android:textColor="#B5BDC2" android:textSize="16sp" android:lineSpacingExtra="3dp"/>
+                <Button android:id="@+id/resume" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="52dp"
+                    android:background="@drawable/secondary" android:textColor="@color/mint" android:layout_marginTop="20dp" android:textAllCaps="false" android:visibility="gone"/>
+                <Button android:id="@+id/scan" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="54dp"
+                    android:layout_marginTop="28dp" android:background="@drawable/primary" android:textColor="#0D221D" android:textSize="16sp" android:text="@string/scan"
+                    android:drawableStart="@drawable/scan" android:paddingHorizontal="22dp" android:drawablePadding="8dp" android:textAllCaps="false"/>
+                <EditText android:id="@+id/address" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="56dp"
+                    android:layout_marginTop="24dp" android:background="@drawable/field" android:paddingHorizontal="16dp"
+                    android:hint="@string/enter_link" android:inputType="textUri|textNoSuggestions" android:imeOptions="actionGo|flagNoPersonalizedLearning"
+                    android:saveEnabled="false" android:importantForAutofill="noExcludeDescendants" android:maxLength="8192"
+                    android:singleLine="true" android:textSize="15sp" android:textColorHint="#A2ABB1"/>
+                <TextView android:id="@+id/error" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp" android:visibility="gone" android:textColor="#FFAD9D" android:accessibilityLiveRegion="polite"/>
+                <Button android:id="@+id/connect" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="50dp"
+                    android:layout_marginTop="12dp" android:background="@drawable/secondary" android:textColor="#F1F4F5" android:text="@string/connect" android:textSize="16sp" android:textAllCaps="false"/>
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/setup_title"
+                    android:layout_marginTop="32dp" android:textColor="@color/mint" android:fontFamily="sans-serif-medium" android:textSize="14sp"/>
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp"
+                    android:text="@string/setup_copy" android:textColor="#A7B0B9" android:textSize="14sp" android:lineSpacingExtra="3dp"/>
+            </LinearLayout>
+        </ScrollView>
+    </FrameLayout>
+</LinearLayout>

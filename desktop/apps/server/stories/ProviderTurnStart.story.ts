@@ -290,50 +290,104 @@ describe("Regressions: Provider turn startup", () => {
     },
   );
 
-  it.effect("[PR #21045] does not replace a native conversation held by another client", () => {
-    const thread = Thread.ref("native-in-use");
-    const detail = "This conversation is open in another Codex client.";
-    const held = [
-      Story.call(Provider.resumeThread, {
-        threadId: thread,
-        nativeThreadId: `native:codex:${thread}`,
-      }),
-      Story.fail(
-        Provider.resumeThread,
-        ({ driver, providerThreadId }) =>
-          new ProviderAdapter.ProviderAdapterThreadInUseError({
-            driver,
-            providerThreadId,
-            detail,
-            cause: new Error("Native conversation already has a writer"),
-          }),
-      ),
-    ];
-    return scripted(
-      Story.when(Thread.create(thread)),
-      Story.when(Thread.send(thread, "Establish conversation")),
-      Story.call(Provider.openSession, { threadId: thread }),
-      Story.succeed(Provider.openSession),
-      Story.turnStarts(thread, "Establish conversation"),
-      Story.emit(Provider.turnCompleted(thread)),
-      Story.emit(Provider.streamEnded(thread)),
+  it.effect.each([true, false])(
+    "continues a locked Codex chat only with native history (copy = %s)",
+    (copied) => {
+      const thread = Thread.ref("native-in-use");
+      const detail = "This conversation is open in another Codex client.";
+      const held = [
+        Story.call(Provider.resumeThread, {
+          threadId: thread,
+          nativeThreadId: `native:codex:${thread}`,
+        }),
+        Story.fail(
+          Provider.resumeThread,
+          ({ driver, providerThreadId }) =>
+            new ProviderAdapter.ProviderAdapterThreadInUseError({
+              driver,
+              providerThreadId,
+              detail,
+              cause: new Error("Native conversation already has a writer"),
+            }),
+        ),
+      ];
+      const conflict = [
+        Story.when(Thread.create(thread)),
+        Story.when(Thread.send(thread, "Establish conversation")),
+        Story.call(Provider.openSession, { threadId: thread }),
+        Story.succeed(Provider.openSession),
+        Story.turnStarts(thread, "Establish conversation"),
+        Story.emit(Provider.turnCompleted(thread)),
+        Story.emit(Provider.streamEnded(thread)),
 
-      Story.when(Thread.send(thread, "Continue here")),
-      Story.call(Provider.openSession, { threadId: thread }),
-      Story.succeed(Provider.openSession),
-      held,
-      ...retryDelays.map((delay) => [Story.advance(delay), ...held]),
-      Story.runs(thread, ["completed", "failed"]),
-      Story.projection(thread, ({ contextHandoffs, providerThreads, turnItems }) => {
-        assert.deepEqual(
-          providerThreads.map((item) => item.nativeThreadRef?.nativeId),
-          [`native:codex:${thread}`],
+        Story.when(Thread.send(thread, "Continue here")),
+        Story.call(Provider.openSession, { threadId: thread }),
+        Story.succeed(Provider.openSession),
+        held,
+        ...retryDelays.map((delay) => [Story.advance(delay), ...held]),
+        Story.call(Provider.forkThread, { threadId: thread }),
+      ];
+
+      if (copied) {
+        return scripted(
+          ...conflict,
+          Story.succeed(Provider.forkThread),
+          Story.turnStarts(thread, "Continue here"),
+          Story.emit(Provider.turnCompleted(thread)),
+          Story.emit(Provider.streamEnded(thread)),
+          Story.when(Thread.send(thread, "After reconnect")),
+          Story.call(Provider.openSession, { threadId: thread }),
+          Story.succeed(Provider.openSession),
+          Story.call(Provider.resumeThread, {
+            threadId: thread,
+            nativeThreadId: `native:fork:codex:${thread}`,
+          }),
+          Story.succeed(Provider.resumeThread),
+          Story.turnStarts(thread, "After reconnect"),
+          Story.runs(thread, ["completed", "completed", "running"]),
+          Story.projection(thread, ({ contextHandoffs, providerThreads, attempts }) => {
+            assert.lengthOf(providerThreads, 1);
+            assert.equal(
+              providerThreads[0]?.nativeThreadRef?.nativeId,
+              `native:fork:codex:${thread}`,
+            );
+            assert.isNull(providerThreads[0]?.forkedFrom);
+            assert.isEmpty(contextHandoffs);
+            assert.equal(attempts.at(-1)?.nativeThreadId, `native:fork:codex:${thread}`);
+          }),
         );
-        assert.isEmpty(contextHandoffs);
-        assert.equal(turnItems.findLast((item) => item.type === "error")?.failure?.message, detail);
-      }),
-    );
-  });
+      }
+      return scripted(
+        ...conflict,
+        Story.fail(Provider.forkThread, Provider.forkError("history unavailable")),
+        Story.runs(thread, ["completed", "failed"]),
+        Story.projection(thread, ({ contextHandoffs, providerThreads, turnItems }) => {
+          assert.deepEqual(
+            providerThreads.map((item) => item.nativeThreadRef?.nativeId),
+            [`native:codex:${thread}`],
+          );
+          assert.isEmpty(contextHandoffs);
+          assert.include(
+            turnItems.findLast((item) => item.type === "error")?.failure?.message ?? "",
+            "not sent",
+          );
+        }),
+        Story.when(Thread.send(thread, "Continue here")),
+        held,
+        ...retryDelays.map((delay) => [Story.advance(delay), ...held]),
+        Story.call(Provider.forkThread, { threadId: thread }),
+        Story.succeed(Provider.forkThread),
+        Story.turnStarts(thread, "Continue here"),
+        Story.runs(thread, ["completed", "failed", "running"]),
+        Story.emit(Provider.turnCompleted(thread)),
+        Story.when(Thread.send(thread, "Next message")),
+        Story.turnStarts(thread, "Next message"),
+        Story.projection(thread, ({ contextHandoffs }) => {
+          assert.isEmpty(contextHandoffs);
+        }),
+      );
+    },
+  );
 
   it.effect("[PR #15784] drops stale startup work after stop", () => {
     const thread = Thread.ref("stale-start-stop");

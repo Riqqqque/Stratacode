@@ -1501,7 +1501,7 @@ export const layer: Layer.Layer<
       if (abandonedTurn !== undefined) {
         const liveSession = yield* providerSessions.get(providerSessionId);
         if (Option.isSome(liveSession)) {
-          // The run already ended without stopping its provider — a failed start, an
+          // The run already ended without stopping its provider â€” a failed start, an
           // ignored Stop, or an interrupt that never confirmed. Recover that exact
           // turn before reusing its native conversation.
           const recovered = yield* Effect.result(
@@ -1809,6 +1809,10 @@ export const layer: Layer.Layer<
           signal: "provider-thread-load-failure",
           title: "Provider turn failed to start",
           error: loaded.failure,
+          ...(session.driver === "codex" &&
+          loaded.failure._tag === "ProviderAdapterThreadInUseError"
+            ? { code: "codex_writer_conflict" }
+            : {}),
         });
         return undefined;
       });
@@ -2145,9 +2149,55 @@ export const layer: Layer.Layer<
               : (yield* projectionStore.getTurnStartHistory(input.threadId, [
                   ...missedRunIds,
                 ])).filter((item) => item.runId !== null && missedRunIds.has(item.runId));
-          const missedItems = missedHistory.filter(
-            (item) => !coveredItemIds.has(item.id) && historicalMessage(item) !== null,
+          // Never feed writer-lock diagnostics back to the model. A user can resend the same
+          // failed request more than once. Count it only at the first actual delivery, including
+          // when the next send happens after a restart. Keep different instructions and files.
+          const lockedRuns = new Set(
+            missedHistory.flatMap((item) =>
+              session.driver === "codex" &&
+              item.type === "error" &&
+              item.runId !== null &&
+              (item.failure.code === "codex_writer_conflict" ||
+                item.failure.message.startsWith(
+                  "This conversation is open in another Codex client,",
+                ))
+                ? [item.runId]
+                : [],
+            ),
           );
+          const resends = new Map<RunId, typeof providerMessage.id>();
+          if (lockedRuns.size > 0) {
+            let nextId: typeof providerMessage.id | undefined;
+            for (let index = projection.runs.length - 1; index >= 0; index--) {
+              const source = projection.runs[index]!;
+              if (source.providerThreadId !== providerThread.id) nextId = undefined;
+              else if (source.id === run.id) nextId = providerMessage.id;
+              else if (lockedRuns.has(source.id) && nextId !== undefined)
+                resends.set(source.id, nextId);
+              else nextId = deliveredRunIds().has(source.id) ? source.userMessageId : undefined;
+            }
+          }
+          const pastIds = [...new Set(resends.values())].filter((id) => id !== providerMessage.id);
+          const past =
+            pastIds.length === 0
+              ? []
+              : (yield* projectionStore.getThreadRecords(input.threadId, ["messages"], {
+                  messageIds: pastIds,
+                })).messages;
+          const byId = new Map([...past, providerMessage].map((entry) => [entry.id, entry]));
+          const missedItems = missedHistory.filter((item) => {
+            if (coveredItemIds.has(item.id) || historicalMessage(item) === null) return false;
+            if (item.runId === null || !lockedRuns.has(item.runId)) return true;
+            if (item.type === "error") return false;
+            if (item.type !== "user_message" || item.attachments.length > 0) return true;
+            const id = resends.get(item.runId);
+            const next = id === undefined ? undefined : byId.get(id);
+            return (
+              next?.createdBy !== "user" ||
+              next.scheduledTaskId !== undefined ||
+              next.text !== item.text
+            );
+          });
           // The resume fallback summary already covers every earlier run in order. A
           // retry copy after it would rank older missed requests as the newest history.
           // A reused rewound handoff ends at the failed predecessor, so later runs still need it.
@@ -2768,8 +2818,58 @@ export const layer: Layer.Layer<
         resumedHandoffContext = undefined;
         resumedRetryHandoff = undefined;
         if (!(yield* isCurrentAttemptInStatus("starting"))) return undefined;
-        // Another client is still writing to the native thread, or the provider may have
-        // resumed it without answering. A fresh session would split the conversation.
+        // Give the original writer time to release the thread. On the last attempt only,
+        // a new user prompt may continue a verified native snapshot in this same app chat.
+        if (
+          resumed._tag === "Failure" &&
+          resumed.failure._tag === "ProviderAdapterThreadInUseError" &&
+          input.willRetry !== true &&
+          session.driver === "codex" &&
+          providerThread.nativeThreadRef?.nativeId &&
+          providerMessage.createdBy === "user" &&
+          providerMessage.scheduledTaskId === undefined &&
+          (!manualResume || unsentResumeMessage !== undefined) &&
+          !slashCommand &&
+          run.restartContinuationOfRunId === undefined &&
+          attempt.reason !== "steering_restart" &&
+          (providerThread.goal == null || providerThread.goal.status === "complete") &&
+          !(yield* hasPendingWork(providerThread))
+        ) {
+          if (!(yield* isCurrentAttemptInStatus("starting"))) return undefined;
+          const copied = yield* Effect.result(
+            session.forkThread({
+              sourceProviderThread: providerThread,
+              targetThreadId: projection.thread.id,
+              modelSelection: run.modelSelection,
+              runtimePolicy: resolvedRuntimePolicy,
+              requireCompletedHead: true,
+            }),
+          );
+          if (!(yield* isCurrentAttemptInStatus("starting"))) return undefined;
+          const ref = copied._tag === "Success" ? copied.success.nativeThreadRef : null;
+          if (
+            ref?.driver !== "codex" ||
+            !ref.nativeId ||
+            ref.nativeId === providerThread.nativeThreadRef.nativeId
+          ) {
+            return yield* loadFromProvider(
+              Effect.fail(
+                new ProviderAdapter.ProviderAdapterThreadInUseError({
+                  driver: session.driver,
+                  providerThreadId: providerThread.id,
+                  detail:
+                    "Message not sent. Stratacode could not verify a complete copy of this conversation. Let Codex finish, then try again.",
+                  cause: copied._tag === "Failure" ? copied.failure : resumed.failure,
+                }),
+              ),
+            );
+          }
+          // The native copy includes all delivered context. Keep the existing history accounting,
+          // and commit the new native reference atomically with this run before sending once.
+          resumedHandoffContext = handoffContextForThread(providerThread);
+          return { ...providerThread, nativeThreadRef: ref };
+        }
+        // Never replace an unknown resume outcome or a held thread with an empty session.
         if (
           resumed._tag === "Failure" &&
           (resumed.failure._tag === "ProviderAdapterThreadInUseError" ||

@@ -1,18 +1,39 @@
 <p align="center"><img src="icons/cloud.svg" width="108" alt="Stratacode"></p>
 <h1 align="center">Stratacode</h1>
-<p align="center">A local coding workspace for Windows.</p>
+<p align="center">A local coding workspace for Windows with an Android companion.</p>
+<p align="center">
+  <a href="https://github.com/Riqqqque/Stratacode/releases/latest/download/Stratacode-Windows-x64.zip"><strong>Download Windows x64</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Riqqqque/Stratacode/releases/latest/download/Stratacode-Android.apk"><strong>Download Android</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Riqqqque/Stratacode/releases/latest">Release notes and checksums</a>
+</p>
 
 Stratacode is an independent, unofficial fork based on [T3 Code 0.1.17](https://github.com/pingdotgg/t3code/tree/v0.1.17). It is not affiliated with or endorsed by T3 Tools, Inc. The upstream [MIT license](desktop/LICENSE) and [trademark notice](desktop/TRADEMARK.md) are included.
 
 ## Getting started
 
-Open Stratacode and choose **Start**. Adding folders from session history and reading provider usage are optional.
+Download the Windows ZIP, extract the whole folder to a writable location and run **Stratacode.exe**. Windows may flag the unsigned executable as an unknown publisher. Check the release link and compare the SHA-256 checksum before opening it. Each person runs their own desktop and connects their own accounts. The public build excludes the optional Cursor SDK.
+
+Choose **Start**. Adding folders from session history and reading provider usage are optional.
 
 - Use **Projects +** to open a local folder. Hover over its name to set the default orchestrator and master instruction. The default applies to new chats. An existing chat keeps its selected model.
 - Use **Chats +** to work without a project. The conversation shows which computer is running it.
 - Type `/polish` before or after a draft for a local English cleanup. Review and edit the result before sending.
 - Open **Agents** in the upper right to inspect the current conversation and its provider-reported subagents.
 - Open **Usage** to choose which providers can supply usage data. Provider account terms and charges still apply.
+
+## Connect your phone
+
+1. Install the [Android companion](android) on Android 9 or newer. The desktop runs the work, so leave it awake and running.
+2. Open **Settings → Sharing & access** on Windows. Enable network access and select an address your phone can reach. To use mobile data, connect both devices to the same [Tailscale network](https://tailscale.com/download) and choose the Tailscale IPv4 address. Allow the app on that adapter if Windows Firewall blocks it. Keep the server port off the public internet.
+3. Choose **Create link**, select the minimum permissions you need and scan the private QR code in the Android app. If you originally paired with a home Wi-Fi address, pair once with the Tailscale address for use away from home. Revoke lost devices in **Sharing & access**.
+
+When another Codex client holds the conversation, Stratacode tries the original thread first. For a new message it can continue from a verified, completed copy of the saved conversation in the same Stratacode chat. Later messages in the two clients are independent. Let any running turn finish before switching.
+
+## Updates
+
+Windows checks for stable GitHub releases automatically. Use **Settings → About** to check manually. Once work has finished, quit from the tray, extract the new ZIP to a clean folder and open the new executable. Your profile stays on your computer. Update shortcuts and firewall rules if the executable moved.
+
+On Android, choose **Check for updates** from the app menu. Download the signed APK and let Android install it over your current release. Older personal debug builds use a different signing key and need a one-time uninstall and pairing.
 
 ## Project teams
 
@@ -52,12 +73,13 @@ Run the following PowerShell commands from the repository root. Choose a new out
 ```powershell
 $kit = Join-Path $PWD ".local/desktop-kit"
 $runtime = Join-Path $PWD ".local/openrouter-runtime"
-$out = Join-Path $PWD ".local/build-0.5.6"
+$out = Join-Path $PWD ".local/build-0.5.8"
 npm install --prefix $kit --save-exact "@electron/asar@4.2.0" rcedit@5.0.2
 npm install --prefix $runtime --ignore-scripts --save-exact "@earendil-works/pi-coding-agent@1.11.0"
 
 Set-Location desktop
-$env:APP_VERSION = "0.5.6"
+$env:APP_VERSION = "0.5.8"
+$env:STRATACODE_PUBLIC_BUILD = "1"
 $env:T3CODE_WEB_SOURCEMAP = "0"
 $env:PNPM_CONFIG_MANAGE_PACKAGE_MANAGER_VERSIONS = "false"
 $env:PNPM_CONFIG_PM_ON_FAIL = "ignore"
