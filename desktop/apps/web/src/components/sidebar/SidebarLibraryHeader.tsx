@@ -1,0 +1,80 @@
+import type { EnvironmentId } from "@t3tools/contracts";
+import { useGT } from "gt-react";
+import { PlusIcon } from "lucide-react";
+import { useState } from "react";
+
+import { useScratchProject } from "../../hooks/useScratchProject";
+import { useSidebarMobile } from "../ui/sidebar";
+import { SidebarHeaderIconButton } from "./SidebarThreadHeader";
+
+export function SidebarLibraryHeader(props: {
+  title: string;
+  action: string;
+  onAdd: () => void;
+  tooltip?: string;
+  disabled?: boolean;
+}) {
+  return (
+    <li
+      data-thread-selection-safe
+      className="mt-4 flex h-7 list-none items-center justify-between ps-(--sidebar-row-content-inset) pe-1 first:mt-0"
+    >
+      <h2 className="text-xs font-medium text-sidebar-muted-foreground">{props.title}</h2>
+      <SidebarHeaderIconButton
+        label={props.action}
+        tooltip={props.tooltip ?? props.action}
+        aria-disabled={props.disabled ?? false}
+        className={props.disabled ? "cursor-default opacity-50" : undefined}
+        onClick={props.onAdd}
+      >
+        <PlusIcon aria-hidden />
+      </SidebarHeaderIconButton>
+    </li>
+  );
+}
+
+export function SidebarChatsHeader(props: {
+  activeEnvironmentId: EnvironmentId | null;
+  connectedEnvironmentIds: readonly EnvironmentId[];
+  environmentLabelById: ReadonlyMap<EnvironmentId, string>;
+}) {
+  const gt = useGT();
+  const { isMobile, setOpenMobile } = useSidebarMobile();
+  const [starting, setStarting] = useState(false);
+  const { scratchEnvironmentId, scratchWorkspaceRootFor, startScratchThread } = useScratchProject();
+  const available = props.connectedEnvironmentIds.filter(
+    (id) => scratchWorkspaceRootFor(id) !== null,
+  );
+  const preferred = scratchEnvironmentId(props.activeEnvironmentId);
+  const target =
+    preferred && available.includes(preferred)
+      ? preferred
+      : props.activeEnvironmentId && available.includes(props.activeEnvironmentId)
+        ? props.activeEnvironmentId
+        : available.length === 1
+          ? available[0]
+          : null;
+  const environment = target && props.environmentLabelById.get(target);
+  return (
+    <SidebarLibraryHeader
+      title={gt`Chats`}
+      action={gt`New chat`}
+      tooltip={
+        !target
+          ? available.length > 1
+            ? gt`Filter to one environment to start a chat here`
+            : gt`Connect to an environment that supports chats without a project`
+          : environment
+            ? gt`New chat without a project on ${{ environment }}`
+            : gt`New chat without a project`
+      }
+      disabled={!target || starting}
+      onAdd={() => {
+        if (!target || starting) return;
+        setStarting(true);
+        if (isMobile) setOpenMobile(false);
+        void startScratchThread(target).finally(() => setStarting(false));
+      }}
+    />
+  );
+}

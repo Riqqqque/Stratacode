@@ -1,0 +1,100 @@
+.stratacode-contour {
+  width: min(24rem, 90%, calc(100dvh - 29rem));
+
+  .contour-sweep,
+  .contour-pulses path {
+    opacity: 0;
+  }
+}
+
+@media (max-height: 37rem) {
+  .stratacode-contour {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .stratacode-contour {
+    animation: contour-float 5.6s ease-in-out -1.4s infinite;
+
+    .contour-rings {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: contour-ripple 3.6s ease-in-out -0.88s infinite;
+    }
+
+    /* End the painted strokes after the intro. Only transform and opacity loop while idle. */
+    .contour-sweep {
+      stroke-dasharray: 16 84;
+      animation: contour-loop 5.6s linear -1s 3;
+    }
+
+    .contour-pulses path {
+      stroke-dasharray: 13 120;
+      filter: drop-shadow(0 0 4px #4dffcb);
+      animation: contour-travel 3.6s cubic-bezier(0.4, 0, 0.38, 1) -0.88s 5;
+    }
+
+    .contour-pulses path:nth-child(2) {
+      animation-delay: -0.58s;
+    }
+
+    .contour-pulses path:nth-child(3) {
+      animation-delay: -0.28s;
+    }
+  }
+}
+
+@keyframes contour-float {
+  0%,
+  100% {
+    transform: translateY(3px);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes contour-ripple {
+  0%,
+  46%,
+  100% {
+    transform: scale(1);
+    opacity: 0.85;
+  }
+  63% {
+    transform: scale(1.04);
+    opacity: 1;
+  }
+  81% {
+    transform: scale(1.085);
+    opacity: 0.48;
+  }
+}
+
+@keyframes contour-loop {
+  0%,
+  94% {
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: -100;
+    opacity: 0;
+  }
+}
+
+@keyframes contour-travel {
+  0% {
+    stroke-dashoffset: 13;
+    opacity: 0;
+  }
+  12%,
+  44% {
+    opacity: 1;
+  }
+  57%,
+  100% {
+    stroke-dashoffset: -104;
+    opacity: 0;
+  }
+}
