@@ -238,7 +238,7 @@ let portableDownloadPending = false;
 export function usePortableUpdate(state: DesktopUpdateState | null) {
   const messages = useMessages();
   const [starting, setStarting] = useState(false);
-  const view = getPortableUpdateView(state, messages);
+  const view = getPortableUpdateView(state, messages, isWindowsPlatform(navigator.platform));
   if (!view || typeof window.desktopBridge?.downloadUpdate !== "function") return null;
   return {
     ...view,
@@ -249,7 +249,46 @@ export function usePortableUpdate(state: DesktopUpdateState | null) {
       portableDownloadPending = true;
       setStarting(true);
       try {
-        await downloadLocalUpdate(bridge, { notifyDownloaded: false });
+        if (!state?.portableUpdate) {
+          const result = await bridge.checkForUpdate();
+          if (!result.checked || result.state.status === "error") {
+            toastUpdateError(
+              messages(msg("Could not check for updates")),
+              result.state.message ?? messages(msg("Please try again.")),
+            );
+            return;
+          }
+          if (result.state.status === "up-to-date") {
+            toastManager.add(
+              stackedThreadToast({
+                type: "success",
+                title: messages(msg("Stratacode is up to date")),
+              }),
+            );
+            return;
+          }
+          if (
+            result.state.portableUpdate !== "ready" ||
+            !getPortableUpdateView(result.state, messages)?.canStart
+          )
+            return;
+        }
+        const result = await bridge.downloadUpdate();
+        if (
+          !result.completed &&
+          result.state.portableUpdate !== "downloading" &&
+          result.state.portableUpdate !== "queued"
+        ) {
+          toastUpdateError(
+            messages(msg("Could not start update")),
+            result.state.message ?? messages(msg("Try again in Settings → About.")),
+          );
+        }
+      } catch (error) {
+        toastUpdateError(
+          messages(msg("Could not update Stratacode")),
+          thrownErrorMessage(error, messages) ?? messages(msg("Please try again.")),
+        );
       } finally {
         portableDownloadPending = false;
         setStarting(false);
@@ -264,10 +303,53 @@ function ManualUpdateNotice({ state }: { state: DesktopUpdateState }) {
   const { availableVersion: version, channel } = state;
   const portable = usePortableUpdate(state);
   const [dismissed, dismiss] = useLocalStorage("t3code:dismissed-manual-update", "", Schema.String);
-  if (!version || (dismissed === version && (!portable || state.portableUpdate === "ready")))
-    return null;
-  const windows = Boolean(portable) || isWindowsPlatform(navigator.platform);
-  const title = portable?.title ?? gt`Update ${{ version }} available`;
+  if (portable) {
+    const status =
+      state.portableUpdate === "downloading"
+        ? "downloading"
+        : state.portableUpdate === "queued"
+          ? "downloaded"
+          : state.portableUpdate
+            ? "available"
+            : state.status === "checking"
+              ? "checking"
+              : "idle";
+    return (
+      <SidebarMenuItem data-sidebar-update="" className="ms-auto shrink-0">
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant={state.portableUpdate ? "warning-outline" : "ghost"}
+                size="icon-sm-pill"
+                aria-label={portable.label}
+                aria-disabled={!portable.canStart || undefined}
+                onClick={() => void portable.start()}
+              >
+                <DesktopUpdateStatusIcon
+                  status={status}
+                  isCheckAnimating={status === "checking"}
+                  downloadPercent={state.downloadPercent}
+                />
+              </Button>
+            }
+          />
+          <TooltipPopup side="top">
+            <div className="font-medium">{portable.label}</div>
+            <div className="max-w-64">
+              {portable.title}. {portable.detail}
+            </div>
+          </TooltipPopup>
+        </Tooltip>
+        <span className="sr-only" role="status">
+          {portable.label}
+        </span>
+      </SidebarMenuItem>
+    );
+  }
+  if (state.status !== "manual" || !version || dismissed === version) return null;
+  const windows = isWindowsPlatform(navigator.platform);
+  const title = gt`Update ${{ version }} available`;
   return (
     <SidebarMenuItem data-sidebar-update="" className="ms-auto shrink-0">
       <Popover>
@@ -276,7 +358,7 @@ function ManualUpdateNotice({ state }: { state: DesktopUpdateState }) {
             <Button
               variant="warning-outline"
               size="icon-sm-pill"
-              aria-label={portable ? title : gt`Manual update required`}
+              aria-label={gt`Manual update required`}
             />
           }
         >
@@ -285,32 +367,24 @@ function ManualUpdateNotice({ state }: { state: DesktopUpdateState }) {
         <PopoverPopup side="top" align="end" width="md">
           <PopoverTitle>{title}</PopoverTitle>
           <p role="status" className="mt-2 text-sm text-muted-foreground">
-            {portable?.detail ?? messages(windows ? windowsUpdateGuidance : manualUpdateGuidance)}
+            {messages(windows ? windowsUpdateGuidance : manualUpdateGuidance)}
           </p>
           <div className="mt-3 flex flex-wrap justify-end gap-2">
-            {!portable || state.portableUpdate === "ready" ? (
-              <Button size="sm" variant="ghost" onClick={() => dismiss(version)}>
-                <T>Dismiss</T>
-              </Button>
-            ) : null}
-            {!portable || portable.canStart ? (
-              <Button
-                size="sm"
-                variant={portable ? "outline" : "default"}
-                onClick={() =>
-                  void ensureLocalApi().shell.openExternal(
-                    desktopDownloadPage(channel, windows ? version : undefined),
-                  )
-                }
-              >
-                {windows ? <T>Download ZIP</T> : <T>Open downloads</T>}
-              </Button>
-            ) : null}
-            {portable ? (
-              <Button size="sm" disabled={!portable.canStart} onClick={() => void portable.start()}>
-                {portable.label}
-              </Button>
-            ) : null}
+            <Button size="sm" variant="ghost" onClick={() => dismiss(version)}>
+              <T>Dismiss</T>
+            </Button>
+
+            <Button
+              size="sm"
+              variant="default"
+              onClick={() =>
+                void ensureLocalApi().shell.openExternal(
+                  desktopDownloadPage(channel, windows ? version : undefined),
+                )
+              }
+            >
+              {windows ? <T>Download ZIP</T> : <T>Open downloads</T>}
+            </Button>
           </div>
         </PopoverPopup>
       </Popover>
@@ -745,7 +819,9 @@ function SidebarUpdateControl() {
 
   return (
     <>
-      {manualVersion && state && !run ? <ManualUpdateNotice state={state} /> : null}
+      {state && !updatesDenial && !run && (manualVersion || (isElectron && !state.enabled)) ? (
+        <ManualUpdateNotice state={state} />
+      ) : null}
       {control}
       {confirmDialog}
     </>

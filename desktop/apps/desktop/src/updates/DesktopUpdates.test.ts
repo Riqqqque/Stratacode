@@ -13,6 +13,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { expect, vi } from "vite-plus/test";
 import { windowsReleaseVersion, windowsReleaseInfo } from "./windowsRelease.ts";
+import * as WindowsRestart from "./WindowsRestart.ts";
 import * as WindowsDownload from "./WindowsDownload.ts";
 
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
@@ -93,6 +94,11 @@ describe("DesktopUpdates", () => {
           .mockRejectedValueOnce(new Error("invalid file"))
           .mockImplementationOnce(async (_asset, _signal, report) => {
             await report(62);
+            return {
+              requestRelaunch: async () => {
+                harness.installSteps.push("relaunch");
+              },
+            };
           });
         try {
           const updates = yield* DesktopUpdates.DesktopUpdates;
@@ -112,10 +118,107 @@ describe("DesktopUpdates", () => {
           assert.isFalse((yield* updates.downloadPortable!).accepted);
           assert.isFalse((yield* updates.check("poll")).checked);
           assert.equal(stage.mock.calls.length, 2);
+          assert.deepEqual(harness.installSteps, []);
           assert.equal(harness.quitAndInstalls(), 0);
         } finally {
           request.mockRestore();
           stage.mockRestore();
+        }
+      }),
+    ).pipe(Effect.provide(harness.layer));
+  });
+
+  for (const scenario of ["idle", "busy", "marker error", "already quitting"] as const) {
+    it.effect(`handles a local Windows update when ${scenario}`, () => {
+      const harness = makeHarness({
+        platform: "win32",
+        env: { T3CODE_DESKTOP_MOCK_UPDATES: "false" },
+      });
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const request = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+            Response.json({
+              ...release,
+              assets: [{ ...release.assets[0], digest: "sha256:" + "b".repeat(64) }],
+            }),
+          );
+          const state = yield* DesktopState.DesktopState;
+          const stage = vi
+            .spyOn(WindowsDownload, "stageWindowsRelease")
+            .mockImplementationOnce(async () => {
+              if (scenario === "already quitting")
+                await Effect.runPromise(Ref.set(state.quitting, true));
+              return {
+                requestRelaunch: async () => {
+                  harness.installSteps.push("relaunch");
+                  if (scenario === "marker error") throw new Error("read only");
+                },
+              };
+            });
+          const idle = vi
+            .spyOn(WindowsRestart, "canRestartWindows")
+            .mockReturnValue(Effect.succeed(scenario !== "busy"));
+          try {
+            const updates = yield* DesktopUpdates.DesktopUpdates;
+            yield* updates.configure;
+            yield* updates.check("web-ui");
+            const result = yield* updates.downloadPortable!;
+            assert.equal(result.state.portableUpdate, "queued");
+            assert.isTrue(result.completed);
+            assert.deepEqual(
+              harness.installSteps,
+              scenario === "idle"
+                ? ["relaunch", "quit"]
+                : scenario === "marker error"
+                  ? ["relaunch"]
+                  : [],
+            );
+            assert.isFalse((yield* updates.downloadPortable!).accepted);
+            assert.equal(stage.mock.calls.length, 1);
+            assert.equal(harness.quitAndInstalls(), 0);
+          } finally {
+            idle.mockRestore();
+            stage.mockRestore();
+            request.mockRestore();
+          }
+        }),
+      ).pipe(Effect.provide(harness.layer));
+    });
+  }
+
+  it.effect("joins a background Windows poll instead of requiring another click", () => {
+    const harness = makeHarness({
+      platform: "win32",
+      env: { T3CODE_DESKTOP_MOCK_UPDATES: "false" },
+    });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const started = Promise.withResolvers<void>();
+        const reply = Promise.withResolvers<Response>();
+        const request = vi.spyOn(globalThis, "fetch").mockImplementation(() => {
+          started.resolve();
+          return reply.promise;
+        });
+        try {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          const poll = yield* updates.check("poll").pipe(Effect.forkChild);
+          yield* Effect.promise(() => started.promise);
+          const click = yield* updates.check("web-ui").pipe(Effect.forkChild);
+          yield* Effect.yieldNow;
+          reply.resolve(
+            Response.json({
+              ...release,
+              assets: [{ ...release.assets[0], digest: "sha256:" + "b".repeat(64) }],
+            }),
+          );
+          assert.isTrue((yield* Fiber.join(poll)).checked);
+          const result = yield* Fiber.join(click);
+          assert.isTrue(result.checked);
+          assert.equal(result.state.portableUpdate, "ready");
+          assert.equal(request.mock.calls.length, 1);
+        } finally {
+          request.mockRestore();
         }
       }),
     ).pipe(Effect.provide(harness.layer));

@@ -26,46 +26,66 @@ function Assert-Layout([string]$dir) {
   }
 }
 function Expand-Release {
-  Add-Type -AssemblyName System.IO.Compression
   Assert-Regular $env:SC_ZIP
-  $file = [IO.File]::OpenRead($env:SC_ZIP)
-  try {
-    if ([BitConverter]::ToString($sha.ComputeHash($file)).Replace('-','') -ne $env:SC_DIGEST) { throw 'Wrong ZIP digest' }
-    $file.Position = 0
-    $zip = [IO.Compression.ZipArchive]::new($file, [IO.Compression.ZipArchiveMode]::Read)
-    if ($zip.Entries.Count -gt 40000) { throw 'Too many files' }
-    $total = 0L
-    $buf = [byte[]]::new(131072)
-    foreach ($entry in $zip.Entries) {
-      $name = $entry.FullName
-      $kind = ($entry.ExternalAttributes -shr 16) -band 0xf000
-      if (!$name.StartsWith('Stratacode/', [StringComparison]::Ordinal) -or
-          ($entry.ExternalAttributes -band 1024) -or $kind -notin @(0, 0x8000, 0x4000) -or
-          $name -match '[\\:\x00-\x1f\x22<>|?*]|//|[. ](/|$)|/(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|/|$)') { throw 'Unsafe ZIP entry' }
-      $dest = [IO.Path]::GetFullPath([IO.Path]::Combine($stage, $name))
-      if (!$dest.StartsWith(($next + '\'), [StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid ZIP path' }
-      if ($name.EndsWith('/')) { continue }
-      $total += $entry.Length
-      if ($entry.Length -gt 1GB -or $total -gt 3GB) { throw 'Update too large' }
-      $parent = [IO.Path]::GetDirectoryName($dest)
-      [void][IO.Directory]::CreateDirectory($parent)
-      Assert-Regular $parent
-      $stream = $entry.Open()
-      try {
-        $out = [IO.File]::Open($dest, [IO.FileMode]::CreateNew)
-        try {
-          while (($length = $stream.Read($buf, 0, $buf.Length)) -gt 0) {
-            if ($out.Position + $length -gt $entry.Length) { throw 'Invalid file size' }
-            $out.Write($buf, 0, $length)
+  # Keep the verified archive open while extracting. One managed loop avoids a
+  # PowerShell pipeline and multiple method dispatches per file and ancestor.
+  Add-Type -ReferencedAssemblies 'System.dll','System.IO.Compression.dll' -TypeDefinition @'
+using System;
+using System.IO;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+
+public static class StratacodeArchive {
+  private static readonly Regex UnsafeName = new Regex(
+    @"[\\:\x00-\x1f\x22<>|?*]|//|[. ](/|$)|/(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|/|$)",
+    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+  public static void Expand(string file, string digest, string stage, string root) {
+    using (var input = File.OpenRead(file))
+    using (var sha = SHA256.Create()) {
+      if (!String.Equals(BitConverter.ToString(sha.ComputeHash(input)).Replace("-", ""), digest,
+          StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("Wrong ZIP digest");
+      input.Position = 0;
+      using (var zip = new ZipArchive(input, ZipArchiveMode.Read)) {
+        if (zip.Entries.Count > 40000) throw new InvalidDataException("Too many files");
+        long remaining = 3L << 30;
+        var buffer = new byte[131072];
+        foreach (var entry in zip.Entries) {
+          string name = entry.FullName;
+          int kind = (entry.ExternalAttributes >> 16) & 0xf000;
+          if (!name.StartsWith("Stratacode/", StringComparison.Ordinal) ||
+              (entry.ExternalAttributes & 1024) != 0 || (kind != 0 && kind != 0x8000 && kind != 0x4000) ||
+              UnsafeName.IsMatch(name)) throw new InvalidDataException("Unsafe ZIP entry");
+          string dest = Path.GetFullPath(Path.Combine(stage, name));
+          if (!dest.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Invalid ZIP path");
+          if (name.EndsWith("/", StringComparison.Ordinal)) continue;
+          if (entry.Length < 0 || entry.Length > (1L << 30) || entry.Length > remaining)
+            throw new InvalidDataException("Update too large");
+          remaining -= entry.Length;
+          string parent = Path.GetDirectoryName(dest);
+          Directory.CreateDirectory(parent);
+          for (string dir = parent; !String.IsNullOrEmpty(dir); dir = Path.GetDirectoryName(dir))
+            if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0)
+              throw new InvalidDataException("Linked path");
+          using (var src = entry.Open())
+          using (var output = File.Open(dest, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
+            int count;
+            long left = entry.Length;
+            while ((count = src.Read(buffer, 0, buffer.Length)) > 0) {
+              if (count > left) throw new InvalidDataException("Invalid file size");
+              output.Write(buffer, 0, count);
+              left -= count;
+            }
+            if (left != 0) throw new InvalidDataException("Truncated entry");
           }
-          if ($out.Position -ne $entry.Length) { throw 'Truncated entry' }
-        } finally { $out.Dispose() }
-      } finally { $stream.Dispose() }
+        }
+      }
     }
-  } finally {
-    if ($zip) { $zip.Dispose() }
-    $file.Dispose()
   }
+}
+'@
+  [StratacodeArchive]::Expand($env:SC_ZIP,$env:SC_DIGEST,$stage,$next)
 }
 function Get-Proof {
   Assert-Layout $next
@@ -125,6 +145,18 @@ try {
     throw
   }
   [IO.File]::AppendAllText($log, 'Installed ' + $env:SC_VERSION + [Environment]::NewLine)
+  # Ask Explorer to launch in the normal desktop environment. Never inherit
+  # the updater's restricted environment, or reopen after a later manual quit.
+  $marker = [IO.Path]::Combine($stage, 'relaunch')
+  if ([IO.File]::Exists($marker) -and [IO.File]::GetLastWriteTimeUtc($marker) -gt [DateTime]::UtcNow.AddMinutes(-1)) {
+    try {
+      $app = [IO.Path]::Combine($live, 'Stratacode.exe')
+      Assert-Regular $app
+      (New-Object -ComObject Shell.Application).ShellExecute($app, '', $live, 'open', 1)
+    } catch {
+      [IO.File]::AppendAllText($log, 'Reopen Stratacode manually.' + [Environment]::NewLine)
+    }
+  }
 } catch {
   [IO.File]::AppendAllText($log, 'Update failed. ' + $_.Exception.Message + [Environment]::NewLine)
   exit 1
@@ -244,6 +276,10 @@ export async function preparePortableInstall(args: {
           armed = false;
           throw error;
         }
+      },
+      requestRelaunch: async () => {
+        if (!armed || (await fs.realpath(stage)) !== original) throw new Error("Update not ready.");
+        await fs.writeFile(path.join(stage, "relaunch"), "1", { flag: "wx" });
       },
       discard,
     };

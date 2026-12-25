@@ -319,7 +319,7 @@ function AboutVersionSection() {
           {portable?.title ?? gt`Update ${{ version: updateState.availableVersion }} available`}.{" "}
           {portable?.detail ?? messages(windows ? windowsUpdateGuidance : manualUpdateGuidance)}
         </span>{" "}
-        {!portable || portable.canStart ? (
+        {!portable || updateState.portableUpdate === "failed" ? (
           <Button
             size="xs"
             variant="link"
@@ -336,6 +336,10 @@ function AboutVersionSection() {
           </Button>
         ) : null}
       </>
+    ) : portable ? (
+      <span role="status">
+        {portable.title}. {portable.detail}
+      </span>
     ) : updateState?.status === "error" && updateState.message && !updatesDenial ? (
       updateState.message
     ) : updateState?.enabled === false && disabledReason === null ? (

@@ -72,24 +72,67 @@ export function prepareAssistant(site: AssistantSite, prefs: Electron.WebPrefere
 export function guardAssistant(contents: Electron.WebContents): boolean {
   const site = guests.get(contents.session);
   if (!site) return false;
+  guardNavigation(contents, site);
+
+  // WindowOpenHandler doesn't expose Chromium's user-activation flag. Consume one
+  // native activation for the OAuth window, including providers that open it blank.
+  let activationUntil = 0;
+  contents.on("before-mouse-event", (_event, mouse) => {
+    if (mouse.type === "mouseUp" && mouse.button === "left") {
+      activationUntil = performance.now() + 5_000;
+    }
+  });
+  contents.on("before-input-event", (_event, input) => {
+    if (
+      input.type === "keyDown" &&
+      !input.isAutoRepeat &&
+      (input.key === "Enter" || input.key === " ")
+    ) {
+      activationUntil = performance.now() + 5_000;
+    }
+  });
+  contents.on("did-navigate", () => {
+    activationUntil = 0;
+  });
+  contents.setWindowOpenHandler(({ url, postBody }) => {
+    const activated = performance.now() < activationUntil;
+    activationUntil = 0;
+    if (
+      !activated ||
+      !isAssistantDestination(site, contents.getURL()) ||
+      !(isAssistantDestination(site, url) || (url === "about:blank" && !postBody))
+    ) {
+      return { action: "deny" };
+    }
+    return {
+      action: "allow",
+      overrideBrowserWindowOptions: {
+        autoHideMenuBar: true,
+        frame: true,
+        alwaysOnTop: false,
+        fullscreen: false,
+        resizable: true,
+        width: 580,
+        height: 740,
+        webPreferences: preferences(site),
+      },
+    };
+  });
+  contents.on("did-create-window", (win) => {
+    if (win.webContents.session !== contents.session) {
+      win.destroy();
+      return;
+    }
+    guardNavigation(win.webContents, site);
+    win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  });
+  return true;
+}
+
+function guardNavigation(contents: Electron.WebContents, site: AssistantSite) {
   const check = (event: Electron.Event, url: string) => {
     if (!isAssistantDestination(site, url)) event.preventDefault();
   };
   contents.on("will-navigate", check);
   contents.on("will-redirect", check);
-  contents.setWindowOpenHandler(({ url }) =>
-    isAssistantDestination(site, url)
-      ? {
-          action: "allow",
-          overrideBrowserWindowOptions: {
-            autoHideMenuBar: true,
-            webPreferences: preferences(site),
-          },
-        }
-      : { action: "deny" },
-  );
-  contents.on("did-create-window", (win) => {
-    guardAssistant(win.webContents);
-  });
-  return true;
 }

@@ -134,26 +134,11 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
         });
         return;
       }
-      const choice = yield* electronDialog.showMessageBox({
-        type: "info",
-        title: m(msg("Update available")),
-        message: m(msg`Stratacode ${{ version: updateState.availableVersion }} is available.`),
-        detail: m(
-          msg(
-            "Download now and install when you quit. Wait for your work to finish before quitting.",
-          ),
-        ),
-        buttons: [m(msg("Install on exit")), m(msg("Later"))],
-        defaultId: 0,
-        cancelId: 1,
-      });
-      if (choice.response === 0) {
-        const result = yield* updates.downloadPortable;
+      const result = yield* updates.downloadPortable;
+      if (!result.completed && result.state.portableUpdate === "failed") {
         yield* electronDialog.showMessageBox({
-          type: result.completed ? "info" : "warning",
-          message: result.completed
-            ? m(msg("Quit Stratacode to finish the update, then reopen it."))
-            : (result.state.message ?? m(msg("Check update progress in Settings."))),
+          type: "warning",
+          message: result.state.message ?? m(msg("Check update progress in Settings.")),
           buttons: [m(msg("OK"))],
         });
       }
@@ -526,7 +511,10 @@ export const make = Effect.gen(function* () {
         label: m(msg({ context: "menu bar title" })`Help`),
         submenu: [
           {
-            label: m(msg("Check for Updates...")),
+            label:
+              environment.platform === "win32"
+                ? m(msg("Update and Restart if Idle"))
+                : m(msg("Check for Updates...")),
             click: checkForUpdatesClick,
           },
         ],

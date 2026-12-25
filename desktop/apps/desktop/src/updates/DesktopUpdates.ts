@@ -36,6 +36,7 @@ import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
+import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
@@ -50,6 +51,7 @@ import {
 } from "./releaseNotes.ts";
 import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
+import { canRestartWindows } from "./WindowsRestart.ts";
 import { checkWindowsRelease } from "./windowsRelease.ts";
 import { stageWindowsRelease, type WindowsAsset } from "./WindowsDownload.ts";
 import {
@@ -423,6 +425,7 @@ export const make = Effect.gen(function* () {
   const sshEnvironment = yield* DesktopSshEnvironment.DesktopSshEnvironment;
   const desktopState = yield* DesktopState.DesktopState;
   const electronUpdater = yield* ElectronUpdater.ElectronUpdater;
+  const electronApp = yield* ElectronApp.ElectronApp;
   const powerMonitor = yield* ElectronPowerMonitor.ElectronPowerMonitor;
   const electronWindow = yield* ElectronWindow.ElectronWindow;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
@@ -775,7 +778,21 @@ export const make = Effect.gen(function* () {
 
   // Unlike electron-updater, a portable download is explicitly requested on this
   // machine and never calls quitAndInstall. Keep it out of remote update actions.
+  const awaitWindowsCheck = Effect.scoped(
+    admitAfterCheck(
+      activeUpdateAction.pipe(
+        Effect.map((active) =>
+          Option.isSome(active) && active.value === "check"
+            ? ("wait-for-check" as const)
+            : ("admitted" as const),
+        ),
+      ),
+    ),
+  );
+
   const downloadPortable = Effect.gen(function* () {
+    // A scheduled poll may still own the release metadata when the user clicks.
+    if (Option.isSome(yield* activeUpdateAction)) yield* awaitWindowsCheck;
     const state = yield* Ref.get(updateStateRef);
     const asset = yield* Ref.get(portableAsset);
     if (
@@ -798,7 +815,7 @@ export const make = Effect.gen(function* () {
         message: null,
       };
       yield* setState(downloading);
-      const complete = yield* Effect.tryPromise({
+      const staged = yield* Effect.tryPromise({
         try: (signal) =>
           stageWindowsRelease(asset, signal, async (percent) => {
             if (!signal.aborted)
@@ -806,17 +823,36 @@ export const make = Effect.gen(function* () {
           }),
         catch: () =>
           "Could not download, verify or stage the update. Check your connection, disk space and write access, or use the ZIP.",
-      }).pipe(Effect.match({ onSuccess: () => null, onFailure: (message) => message }));
+      }).pipe(Effect.result);
       const next: DesktopUpdateState = {
         ...state,
-        portableUpdate: complete === null ? "queued" : "failed",
-        downloadPercent: complete === null ? 100 : null,
-        message: complete,
+        portableUpdate: staged._tag === "Success" ? "queued" : "failed",
+        downloadPercent: staged._tag === "Success" ? 100 : null,
+        message: staged._tag === "Success" ? null : staged.failure,
       };
       yield* setState(next);
-      return { accepted: true, completed: complete === null, state: next };
+      // The installer is already armed. If the host is busy or we cannot prove
+      // it is idle, keep it queued for a normal user-initiated exit.
+      if (
+        staged._tag === "Success" &&
+        !(yield* Ref.get(desktopState.quitting)) &&
+        (yield* canRestartWindows(
+          pool,
+          environment.path.join(environment.stateDir, "statev2.sqlite"),
+        ))
+      ) {
+        const restart = yield* Effect.tryPromise({
+          try: () => staged.success.requestRelaunch(),
+          catch: () => "Could not request a restart. The update will install on exit.",
+        }).pipe(Effect.result);
+        if (restart._tag === "Failure") yield* logUpdaterWarning(restart.failure);
+        else if (!(yield* Ref.get(desktopState.quitting))) yield* electronApp.quit;
+      }
+      return { accepted: true, completed: staged._tag === "Success", state: next };
     }).pipe(
-      Effect.onInterrupt(() => setState(state)),
+      Effect.onInterrupt(() =>
+        updateState((current) => (current.portableUpdate === "downloading" ? state : current)),
+      ),
       Effect.ensuring(finishUpdateAction("download")),
     );
   });
@@ -1808,6 +1844,13 @@ export const make = Effect.gen(function* () {
           checked: false,
           state: yield* Ref.get(updateStateRef),
         };
+      }
+      if (windowsRelease && (reason === "menu" || reason === "web-ui")) {
+        const active = yield* activeUpdateAction;
+        if (Option.isSome(active) && active.value === "check") {
+          const checked = (yield* awaitWindowsCheck) === "admitted";
+          return { checked, state: yield* Ref.get(updateStateRef) };
+        }
       }
       const checked = yield* checkForUpdates(reason, "acquire", options?.allowDowngrade === true);
       return {

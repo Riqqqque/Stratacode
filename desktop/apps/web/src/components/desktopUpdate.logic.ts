@@ -118,28 +118,54 @@ export const manualUpdateGuidance = msg(
   "This copy can’t install updates. Run the AppImage directly or install the .deb on Ubuntu or Debian.",
 );
 
-/** Portable downloads stage on exit. They never enter the restart-and-install flow. */
 export function getPortableUpdateView(
   state: DesktopUpdateState | null,
   resolve: MessageResolver = mSource,
+  windows = false,
 ) {
-  if (state?.status !== "manual" || !state.availableVersion || state.channel !== "latest")
-    return null;
+  if (!state || state.channel !== "latest") return null;
+  // The portable Windows feed can check releases, but has no electron-updater installer.
+  if (
+    windows &&
+    !state.enabled &&
+    state.appArch === "x64" &&
+    ["idle", "checking", "up-to-date", "error"].includes(state.status)
+  ) {
+    const checking = state.status === "checking";
+    return {
+      title:
+        state.status === "up-to-date"
+          ? resolve(msg("Up to date"))
+          : resolve(msg("Update Stratacode")),
+      label: checking ? resolve(msg("Checking…")) : resolve(msg("Check, update & restart")),
+      detail:
+        (state.status === "error" && state.message?.trim()) ||
+        resolve(
+          msg(
+            "If a newer version is available, download it and restart when idle. Active chats postpone installation until you quit. Finish terminal commands first.",
+          ),
+        ),
+      canStart: !checking,
+    };
+  }
+  if (state.status !== "manual" || !state.availableVersion) return null;
   const version = state.availableVersion;
   switch (state.portableUpdate) {
     case "ready":
       return {
         title: resolve(msg`Update ${{ version }} available`),
-        label: resolve(msg("Install on exit")),
+        label: resolve(msg("Update & restart")),
         detail: resolve(
-          msg("Download now and install when you quit. Your work can continue until then."),
+          msg(
+            "Download and restart when idle. Active chats postpone installation until you quit. Finish terminal commands first.",
+          ),
         ),
         canStart: true,
       };
     case "failed":
       return {
         title: resolve(msg`Could not prepare update ${{ version }}`),
-        label: resolve(msg("Retry download")),
+        label: resolve(msg("Retry update & restart")),
         detail: state.message?.trim() || resolve(msg("Try again or download the ZIP manually.")),
         canStart: true,
       };
@@ -160,10 +186,10 @@ export function getPortableUpdateView(
     case "queued":
       return {
         title: resolve(msg`Update ${{ version }} ready`),
-        label: resolve(msg("Queued for exit")),
+        label: resolve(msg("Update ready")),
         detail: resolve(
           msg(
-            "When your work is finished, quit Stratacode from the system tray, then reopen it to use the update.",
+            "Stratacode restarts automatically if idle. If it stays open, finish your work, quit from the tray and reopen it.",
           ),
         ),
         canStart: false,

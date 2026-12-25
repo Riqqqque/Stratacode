@@ -10,7 +10,7 @@ if (!kit || !work) throw Error("Pass the toolkit and a new empty staging path");
 const requireKit = NodeModule.createRequire(NodePath.resolve(kit, "package.json"));
 const asar = requireKit("@electron/asar");
 const { rcedit } = requireKit("rcedit");
-const version = process.env.APP_VERSION || "0.5.11";
+const version = process.env.APP_VERSION || "0.5.12";
 // The optional Cursor SDK is installed by its users, outside public distributions.
 const publicBuild = process.env.STRATACODE_PUBLIC_BUILD === "1";
 const includeRuntime = (file) => !publicBuild || !file.split(NodePath.sep).includes("@cursor");

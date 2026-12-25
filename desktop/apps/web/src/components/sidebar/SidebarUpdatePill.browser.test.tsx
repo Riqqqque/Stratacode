@@ -97,7 +97,7 @@ function setup(
 }
 
 describe("SidebarUpdatePill update everything", () => {
-  it("stages a portable update only on request and leaves the app open", async () => {
+  it("starts a known portable release in one click without the native installer dialog", async () => {
     const offer: DesktopUpdateState = {
       ...nightlyUpdate([]),
       enabled: false,
@@ -116,14 +116,57 @@ describe("SidebarUpdatePill update everything", () => {
     using _bridge = stubGlobal("desktopBridge", { downloadUpdate, installUpdate });
     setup(offer, {});
     await using screen = await render(<SidebarUpdatePill />);
-    await userEvent.click(screen.getByRole("button", { name: "Update 1.0.1 available" }));
-    await expect.element(page.getByRole("button", { name: "Download ZIP" })).toBeVisible();
     expect(downloadUpdate).not.toHaveBeenCalled();
-    await userEvent.click(page.getByRole("button", { name: "Install on exit" }));
-    await expect.element(page.getByRole("button", { name: "Queued for exit" })).toBeDisabled();
+    const button = screen.getByRole("button", { name: "Update & restart" });
+    await userEvent.click(button);
+    // A second click on the queued button must not prepare another installer.
+    const queuedButton = screen.getByRole("button", { name: "Update ready" }).element();
+    if (!(queuedButton instanceof HTMLButtonElement)) throw new Error("Expected a button");
+    queuedButton.click();
+    await expect
+      .element(page.getByRole("button", { name: "Update ready" }))
+      .toHaveAttribute("aria-disabled", "true");
     expect(downloadUpdate).toHaveBeenCalledOnce();
     expect(installUpdate).not.toHaveBeenCalled();
   });
+
+  it.each(["ready", "manual", "current", "refused"] as const)(
+    "checks then downloads only an eligible Windows offer (%s)",
+    async (scenario) => {
+      using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
+      const idle: DesktopUpdateState = {
+        ...nightlyUpdate([]),
+        appArch: "x64",
+        enabled: false,
+        status: "idle",
+        channel: "latest",
+        currentVersion: "1.0.0",
+        availableVersion: null,
+      };
+      const offer: DesktopUpdateState =
+        scenario === "current"
+          ? { ...idle, status: "up-to-date" }
+          : {
+              ...idle,
+              status: "manual",
+              availableVersion: "1.0.1",
+              ...(scenario === "manual" ? {} : { portableUpdate: "ready" as const }),
+            };
+      const checkForUpdate = vi.fn(async () => ({ checked: scenario !== "refused", state: offer }));
+      const downloadUpdate = vi.fn(async () => ({
+        accepted: true,
+        completed: true,
+        state: { ...offer, portableUpdate: "queued" },
+      }));
+      using _bridge = stubGlobal("desktopBridge", { checkForUpdate, downloadUpdate });
+      setup(idle);
+      await using screen = await render(<SidebarUpdatePill />);
+      expect(checkForUpdate).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole("button", { name: "Check, update & restart" }));
+      expect(checkForUpdate).toHaveBeenCalledOnce();
+      expect(downloadUpdate).toHaveBeenCalledTimes(scenario === "ready" ? 1 : 0);
+    },
+  );
 
   it("checks this app too when it has no update on offer", async () => {
     const upToDate: DesktopUpdateState = {

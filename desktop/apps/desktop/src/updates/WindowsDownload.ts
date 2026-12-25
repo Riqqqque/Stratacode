@@ -108,6 +108,7 @@ export async function stageWindowsRelease(
     try {
       signal.throwIfAborted();
       await prepared.arm();
+      return { requestRelaunch: prepared.requestRelaunch };
     } catch (error) {
       await prepared.discard();
       throw error;

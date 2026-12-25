@@ -32,7 +32,7 @@ const baseState: DesktopUpdateState = {
 };
 
 describe("desktop update button state", () => {
-  it("only offers install on exit when a portable build advertises it", () => {
+  it("offers restart only for a portable release, with progress and a busy fallback", () => {
     const offer = {
       ...baseState,
       status: "manual",
@@ -44,7 +44,10 @@ describe("desktop update button state", () => {
       getPortableUpdateView({ ...offer, channel: "nightly", portableUpdate: "ready" }),
     ).toBeNull();
     const ready = { ...offer, portableUpdate: "ready" } as const;
-    expect(getPortableUpdateView(ready)?.canStart).toBe(true);
+    expect(getPortableUpdateView(ready)).toMatchObject({
+      canStart: true,
+      label: "Update & restart",
+    });
     expect(resolveDesktopUpdateButtonAction(ready)).toBe("none");
     const failed = {
       ...offer,
@@ -58,11 +61,25 @@ describe("desktop update button state", () => {
       "Verifying",
     );
     const queued = { ...offer, portableUpdate: "queued" } as const;
+    expect(getPortableUpdateView(queued)?.detail).toContain("quit");
     for (const state of [transfer, queued]) {
       expect(canCheckForUpdate(state)).toBe(false);
       expect(getPortableUpdateView(state)?.canStart).toBe(false);
       expect(resolveDesktopUpdateButtonAction(state)).toBe("none");
     }
+  });
+
+  it("limits the combined check and restart to the stable portable Windows feed", () => {
+    const idle = { ...baseState, enabled: false };
+    expect(getPortableUpdateView(idle, undefined, true)?.canStart).toBe(true);
+    expect(getPortableUpdateView({ ...idle, status: "checking" }, undefined, true)?.canStart).toBe(
+      false,
+    );
+    expect(getPortableUpdateView(idle, undefined, false)).toBeNull();
+    expect(getPortableUpdateView(baseState, undefined, true)).toBeNull();
+    expect(getPortableUpdateView({ ...idle, status: "disabled" }, undefined, true)).toBeNull();
+    expect(getPortableUpdateView({ ...idle, channel: "nightly" }, undefined, true)).toBeNull();
+    expect(getPortableUpdateView({ ...idle, appArch: "arm64" }, undefined, true)).toBeNull();
   });
 
   it("links to the exact stable Windows archive or the Stratacode releases page", () => {
