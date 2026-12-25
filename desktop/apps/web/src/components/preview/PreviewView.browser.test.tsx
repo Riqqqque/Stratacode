@@ -272,6 +272,76 @@ describe("PreviewView", () => {
       </ComposerHandleContext>,
     );
 
+  it.each(["circle", "drawing", "malformed", "captured"] as const)(
+    "only sends pixel feedback when the screenshot is usable (%s)",
+    async (kind) => {
+      setup();
+      const send = vi.fn();
+      const rect = { x: 40, y: 20, width: 80, height: 60 };
+      mocks.pickElement.mockResolvedValue({
+        submission: "send",
+        screenshotFailed: kind === "circle",
+        annotation: {
+          id: "picked",
+          comment: "Align this label",
+          pageUrl: "https://example.com/",
+          pageTitle: "Layout",
+          createdAt: "2026-01-01T00:00:00.000Z",
+          elements: [],
+          styleChanges: [],
+          regions: kind === "drawing" ? [] : [{ id: "region", rect }],
+          strokes:
+            kind === "drawing"
+              ? [
+                  {
+                    id: "line",
+                    color: "blue",
+                    width: 4,
+                    points: [
+                      { x: 40, y: 20 },
+                      { x: 120, y: 80 },
+                    ],
+                    bounds: rect,
+                  },
+                ]
+              : [],
+          screenshot:
+            kind === "drawing"
+              ? null
+              : {
+                  dataUrl:
+                    kind === "malformed"
+                      ? "data:text/plain,broken"
+                      : "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+                  width: 1,
+                  height: 1,
+                  cropRect: rect,
+                },
+        },
+      });
+      await using screen = await render(<ToastProvider timeout={0}>{view(send)}</ToastProvider>);
+      await userEvent.click(screen.getByRole("button", { name: "Annotate preview" }));
+      await vi.waitFor(() => expect(mocks.addPreviewAnnotation).toHaveBeenCalledTimes(1));
+      expect(mocks.addPreviewAnnotation).toHaveBeenCalledWith(
+        TEST_THREAD_REF,
+        expect.objectContaining({
+          comment: "Align this label",
+          screenshot: kind === "captured" ? expect.any(Object) : null,
+        }),
+      );
+      if (kind === "captured") {
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(mocks.addImage).toHaveBeenCalledTimes(1);
+      } else {
+        expect(send).not.toHaveBeenCalled();
+        expect(mocks.addImage).not.toHaveBeenCalled();
+        await expect
+          .element(page.getByText("Your feedback is in the draft.", { exact: false }))
+          .toBeVisible();
+      }
+    },
+  );
+
   it.each([
     { kind: "screenshot", capture: "Capture screenshot", saved: "Screenshot saved" },
   ] as const)("stages a saved $kind in its chat from Attach to chat", async (capture) => {

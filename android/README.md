@@ -4,7 +4,7 @@ This Android 9+ companion connects to the responsive workspace served by Stratac
 
 ## Install and update
 
-Get the [signed APK](https://github.com/Riqqqque/Stratacode/releases/latest/download/Stratacode-Android.apk) from GitHub. Use **Check for updates** in the app menu to look for a newer signed release. Android asks before installation. A personal debug build must be uninstalled once before installing the public version. This clears the local pairing.
+Get the [signed APK](https://github.com/Riqqqque/Stratacode/releases/download/v0.5.9/Stratacode-Android.apk) from GitHub. Use **Check for updates** in the app menu to look for a newer signed release. Android asks before installation. A personal debug build must be uninstalled once before installing the public version. This clears the local pairing.
 
 For access away from home, run Tailscale on both devices and pair with the Tailscale IPv4 address. Switching away from an existing Wi-Fi address requires a new pairing link.
 

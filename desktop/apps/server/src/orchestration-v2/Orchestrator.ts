@@ -1,4 +1,11 @@
 import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
+import { persistentCommand } from "./persistentCommand.ts";
+import {
+  SubscriptionFallbackAttempt,
+  maySwitchSubscription,
+  subscriptionDestinationReady,
+} from "./subscriptionFallback.ts";
+import { CHATGPT_WORKSPACE_USAGE_LIMIT_CODE } from "@t3tools/shared/usageLimits";
 
 import type {
   OrchestrationV2ThreadLinkMetadata,
@@ -8326,11 +8333,38 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   });
 
   const dispatchMessage = Effect.fn("Orchestrator.dispatchMessage")(function* (
-    command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+    inputCommand: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
   ) {
-    yield* ensureWithinTurnInputLimit(command, command.text);
+    yield* ensureWithinTurnInputLimit(inputCommand, inputCommand.text);
+    let persistentText: string | undefined;
+    if (
+      inputCommand.createdBy === "user" &&
+      inputCommand.guestMessageId === undefined &&
+      /^\/(?:persistent|overnight)(?:\s|$)/iu.test(inputCommand.text.trimStart())
+    ) {
+      const selection =
+        inputCommand.modelSelection ??
+        (yield* refuseNativeSubagentMessage(inputCommand)).modelSelection;
+      const native = persistentCommand(
+        inputCommand.text,
+        inputCommand.attachments.length,
+        yield* goalDriverFor(inputCommand, selection.instanceId),
+      );
+      if (native?.error !== undefined) {
+        return yield* new OrchestratorDispatchError({
+          commandId: inputCommand.commandId,
+          commandType: inputCommand.type,
+          cause: native.error,
+        });
+      }
+      persistentText = native?.text;
+      if (persistentText !== undefined)
+        yield* ensureWithinTurnInputLimit(inputCommand, persistentText);
+    }
+    const command =
+      persistentText === undefined ? inputCommand : { ...inputCommand, text: persistentText };
     const keepRunIds = [
       command.manualContinuationOfRunId,
       command.restartContinuationOfRunId,
@@ -8433,15 +8467,41 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const failure = latestRootProviderFailure(run, projection.turnItems);
       const recovery = projection.thread.limitRecovery;
       const now = yield* DateTime.now;
+      const fallback = yield* SubscriptionFallbackAttempt;
+      const isFallback = fallback?.id === command.commandId;
+      if (isFallback) {
+        const settings = yield* serverSettings.getSettings.pipe(Effect.orDie);
+        if (
+          !run ||
+          !failure?.resetAt ||
+          failure.code === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE ||
+          !(Date.parse(failure.resetAt) > DateTime.toEpochMillis(now)) ||
+          recovery?.runId === run.id ||
+          !maySwitchSubscription(projection, run, settings, command) ||
+          !subscriptionDestinationReady(
+            yield* fallback.getProviders,
+            settings,
+            DateTime.toEpochMillis(now),
+          ) ||
+          (yield* stopReachedRun(command, command.threadId, run.id))
+        ) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: "Automatic fallback no longer applies.",
+          });
+        }
+      }
       if (
         run?.id !== command.usageLimitContinuationOfRunId ||
         failure?.class !== "usage_limit" ||
         threadShellFromProjection(projection).lastErrorClass !== "usage_limit" ||
-        !recovery?.autoResume ||
-        recovery.requestId !== command.usageLimitRecoveryRequestId ||
-        recovery.runId !== run.id ||
-        recovery.resetAt !== failure.resetAt ||
-        Date.parse(recovery.resetAt) > DateTime.toEpochMillis(now) ||
+        (!isFallback &&
+          (!recovery?.autoResume ||
+            recovery.requestId !== command.usageLimitRecoveryRequestId ||
+            recovery.runId !== run.id ||
+            recovery.resetAt !== failure.resetAt ||
+            Date.parse(recovery.resetAt) > DateTime.toEpochMillis(now))) ||
         projection.thread.archivedAt !== null ||
         projection.thread.deletedAt !== null ||
         projection.thread.settledOverride === "settled" ||

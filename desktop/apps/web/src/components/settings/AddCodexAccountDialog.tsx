@@ -95,7 +95,7 @@ export function AddCodexAccountDialog({
       <WizardPopup size="wide">
         <WizardHeader
           title={instanceId ? displayName : gt`Add ChatGPT account`}
-          description={gt`Each account has its own Codex instance and sign-in. Choose the other account on the sign-in page.`}
+          description={gt`ChatGPT requires Codex CLI. Stratacode installs it on the selected device if needed. Choose the other account on the sign-in page.`}
         />
         <WizardPanel>
           {instanceId ? (

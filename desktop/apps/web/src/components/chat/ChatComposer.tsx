@@ -285,6 +285,8 @@ import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
 import { polishCommandDraft } from "./composerPolish";
+import { goalDraft } from "./goalDraft";
+import { competeDraftError } from "./compete";
 import { buildPullRequestReferenceContext } from "../pullRequest/pullRequestDetail.logic";
 import { getComposerPromptInjectionState, getComposerReasoningStep } from "./composerProviderState";
 import { readPromptUltrathink } from "./TraitsPicker";
@@ -309,7 +311,7 @@ import { observeResize } from "~/lib/observeResize";
 const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidError);
 import { toastManager } from "../ui/toast";
 
-import { ArrowRightIcon, BuildingIcon, PlayIcon, ReplyIcon } from "lucide-react";
+import { ArrowRightIcon, BuildingIcon, PlayIcon, ReplyIcon, TargetIcon } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
 import { openAssistantCitation, sideChatParentId } from "../../lib/assistantCitationNavigation";
@@ -1318,8 +1320,25 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     selectedModel,
     m,
   );
+  const goalPreview = activePendingProgress
+    ? null
+    : goalDraft(
+        prompt,
+        selectedProvider,
+        multipleModelSelections !== null,
+        composerImages.length + composerFiles.length,
+      );
+  const competing = !activePendingProgress && /^\/compete(?:\s|$)/iu.test(prompt.trimStart());
+  const canCompare = routeKind === "draft" && supportsMultipleModels;
+  const raceError = !competing
+    ? null
+    : !canCompare
+      ? gt`Start a new chat in a Git project on a host that supports worktrees.`
+      : competeDraftError(prompt, multipleModelSelections);
   const sendDisabledReason =
     externalSendDisabledReason ??
+    goalPreview?.error ??
+    raceError ??
     (multipleModelSelections?.length === 0 ? gt`Select at least one model.` : null) ??
     (activePendingProgress
       ? attachmentBlockReason
@@ -2610,14 +2629,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     setComposerTrigger(null);
     setPolish({ target: composerDraftTargetKey, original, draft });
   };
-  const replacePolishDraft = useStableCallback((target: string, before: string, after: string) =>
-    composerMountedRef.current &&
-    target === composerDraftTargetKey &&
-    !answeringPendingQuestion &&
-    !voiceInputActive &&
-    promptRef.current === before &&
-    readComposerSnapshot().value === before &&
-    applyPromptReplacement(0, before.length, after, { expectedText: before }),
+  const replacePolishDraft = useStableCallback(
+    (target: string, before: string, after: string) =>
+      composerMountedRef.current &&
+      target === composerDraftTargetKey &&
+      !answeringPendingQuestion &&
+      !voiceInputActive &&
+      promptRef.current === before &&
+      readComposerSnapshot().value === before &&
+      applyPromptReplacement(0, before.length, after, { expectedText: before }),
   );
   const onSelectComposerItem = (item: ComposerCommandItem) => {
     if (speechInput.freezesEditor || composerSelectLockRef.current) return;
@@ -2651,7 +2671,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           snapshot.value,
           before.trim() && after.trim()
             ? before + after.replace(/^[ \t]/, "")
-            : before.trim() ? before.trimEnd() : after.replace(/^(\r?\n|[ \t])/, ""),
+            : before.trim()
+              ? before.trimEnd()
+              : after.replace(/^(\r?\n|[ \t])/, ""),
         );
         return;
       }
@@ -2682,14 +2704,24 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         else if (clearCommand()) props.onFreshSession?.();
         return;
       }
-      if (item.command === "side" || item.command === "btw") {
-        if (props.sideChatDisabledReason) return;
-        const applied = applyPromptReplacement(
-          trigger.rangeStart,
+      if (
+        item.command === "side" ||
+        item.command === "btw" ||
+        item.command === "persistent" ||
+        item.command === "overnight" ||
+        item.command === "compete"
+      ) {
+        if ((item.command === "side" || item.command === "btw") && props.sideChatDisabledReason)
+          return;
+        const replacement = `/${item.command} `;
+        const rangeEnd = extendReplacementRangeForTrailingSpace(
+          snapshot.value,
           trigger.rangeEnd,
-          `/${item.command} `,
-          { expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd) },
+          replacement,
         );
+        const applied = applyPromptReplacement(trigger.rangeStart, rangeEnd, replacement, {
+          expectedText: snapshot.value.slice(trigger.rangeStart, rangeEnd),
+        });
         if (applied) setComposerHighlightedItemId(null);
         return;
       }
@@ -2942,7 +2974,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         if (
           !capturedDetachedSend ||
           !capturedSendContext ||
-          polishCommandDraft(transcribedText) !== null
+          polishCommandDraft(transcribedText) !== null ||
+          /^\/(?:compete|overnight|persistent)(?:\s|$)/iu.test(transcribedText.trimStart())
         ) {
           return;
         }
@@ -3506,12 +3539,62 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         },
       ]
     : [];
+  const commandBanners: readonly ComposerBannerStackItem[] =
+    goalPreview || competing
+      ? [
+          {
+            id: "goal-preview",
+            variant: goalPreview?.error || raceError ? "warning" : "default",
+            icon: <TargetIcon />,
+            title:
+              goalPreview?.error ??
+              raceError ??
+              goalPreview?.description ??
+              gt`Each model works separately. The first model reads and compares their results in an extra turn. Usage applies to every run.`,
+            ...(competing && canCompare
+              ? {
+                  actions: (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      onClick={() => setIsComposerModelPickerOpen(true)}
+                    >
+                      <T>Choose models</T>
+                    </Button>
+                  ),
+                }
+              : goalPreview?.singleDraft && !speechInput.freezesEditor
+                ? {
+                    actions: (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => {
+                          if (promptRef.current !== prompt || !goalPreview.singleDraft) return;
+                          const prefix = prompt.slice(
+                            0,
+                            prompt.trimEnd().length - goalPreview.singleDraft.length,
+                          );
+                          applyPromptReplacement(0, prefix.length, "", { expectedText: prefix });
+                        }}
+                      >
+                        <T>Use regular prompt</T>
+                      </Button>
+                    ),
+                  }
+                : {}),
+          },
+        ]
+      : [];
   const bannerItems: readonly ComposerBannerStackItem[] =
     runtimeModeCeilingDenial === undefined || activePendingProgress
-      ? [...props.bannerItems, ...replyBannerItems]
+      ? [...props.bannerItems, ...replyBannerItems, ...commandBanners]
       : [
           ...props.bannerItems,
           ...replyBannerItems,
+          ...commandBanners,
           {
             id: "managed-runtime-mode",
             variant: "warning",

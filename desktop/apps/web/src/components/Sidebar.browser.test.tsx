@@ -1610,7 +1610,11 @@ it("keeps C1 projects independent and restores every project with one click", as
     ["Project sidebar", "Android pairing", "Usage display"],
   ];
   const threads = projects.flatMap((p, i) =>
-    names[i]!.map((title, j) => ({ ...threadShell(p.id, i * 10 + j), title })),
+    names[i]!.map((title, j) => ({
+      ...threadShell(p.id, i * 10 + j),
+      title,
+      runtimeMode: j === 0 ? ("full-access" as const) : ("approval-required" as const),
+    })),
   );
   vi.mocked(useProjects).mockReturnValue(projects);
   vi.mocked(useQuietThreadShells).mockReturnValue(threads);
@@ -1635,6 +1639,12 @@ it("keeps C1 projects independent and restores every project with one click", as
   const open = () => panel.querySelectorAll('[data-project-folder][aria-expanded="true"]').length;
   const branches = () => panel.querySelectorAll("[data-sidebar-branch]").length;
   await expect.element(screen.getByText("Replay timeline").first()).toBeInTheDocument();
+  expect(panel.querySelector('[data-chat-access="full-access"]')?.getAttribute("title")).toContain(
+    "Full access",
+  );
+  expect(
+    panel.querySelector('[data-chat-access="approval-required"]')?.getAttribute("title"),
+  ).toContain("Supervised");
   const newChat = screen.getByRole("button", { name: "New chat", exact: true });
   const search = screen.getByRole("combobox", { name: "Search threads" });
   await expect.element(newChat).toBeVisible();

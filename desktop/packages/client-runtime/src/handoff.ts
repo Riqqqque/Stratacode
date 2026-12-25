@@ -24,6 +24,21 @@ export type HandoffTimelineRun = Pick<
 
 export type HandoffEndpoints = ReturnType<typeof resolveHandoffEndpoints>;
 
+/** Compatible instances share their native session and do not receive a context copy. */
+export function needsProviderHandoff(
+  from: ProviderInstanceId,
+  to: ProviderInstanceId,
+  source: ServerProvider | undefined,
+  target: ServerProvider | undefined,
+) {
+  return (
+    from !== to &&
+    (source?.continuation?.groupKey === undefined ||
+      source.driver !== target?.driver ||
+      source.continuation.groupKey !== target.continuation?.groupKey)
+  );
+}
+
 export function resolvePendingHandoff(
   projection: Pick<ThreadStructure, "runs" | "visibleTurnItems"> | null | undefined,
   selection: ModelSelection | null | undefined,
@@ -61,11 +76,7 @@ export function resolvePendingHandoff(
   if (from === undefined || selection == null) return null;
   const source = providers.find((provider) => provider.instanceId === from.instanceId);
   const target = providers.find((provider) => provider.instanceId === selection.instanceId);
-  const needsHandoff =
-    from.instanceId !== selection.instanceId &&
-    (source?.continuation?.groupKey === undefined ||
-      source.driver !== target?.driver ||
-      source.continuation.groupKey !== target.continuation?.groupKey);
+  const needsHandoff = needsProviderHandoff(from.instanceId, selection.instanceId, source, target);
   return needsHandoff ? { from: [from], to: selection } : null;
 }
 

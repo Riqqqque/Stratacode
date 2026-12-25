@@ -24,6 +24,7 @@ import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useSidebarMobile } from "../ui/sidebar";
 import { readUsagePagePreferences, saveUsagePagePreferences } from "../usage/usagePagePreferences";
+import { forecastLabel, subscriptionForecast } from "../usage/subscriptionForecast";
 import { sidebarPlans, sidebarWindow, type SidebarPlan } from "./SidebarPlanUsage.logic";
 
 function PlanRow({
@@ -54,8 +55,14 @@ function PlanRow({
             formatUpcomingTimestamp(window.resetsAt, timestampFormat, now, undefined, m),
           ].join(" · ")
         : null;
-    return { window, value, reset };
+    const forecast = subscriptionForecast(window, plan.checkedAt, now);
+    return { window, value, reset, forecast, estimate: forecastLabel(forecast, now, m) };
   });
+  const firstRisk = rows
+    .flatMap(({ window, forecast, estimate }) =>
+      forecast?.kind === "earlyLimit" ? [{ label: window.label, at: forecast.at, estimate }] : [],
+    )
+    .sort((a, b) => a.at - b.at)[0];
   const checked = new Date(plan.checkedAt).toLocaleString(undefined, {
     dateStyle: "short",
     timeStyle: "short",
@@ -69,10 +76,11 @@ function PlanRow({
           <span className="font-medium">
             {title} · {unit}
           </span>
-          {rows.map(({ window, value, reset }) => (
+          {rows.map(({ window, value, reset, estimate }) => (
             <span key={window.id}>
               {window.label} · {value ? value.percent + "%" : gt`Refresh limits`}
               {reset ? " · " + reset : ""}
+              {estimate && value ? <span className="block opacity-80">{estimate}</span> : null}
             </span>
           ))}
           <span className="opacity-75">
@@ -133,6 +141,14 @@ function PlanRow({
               <span className="text-end font-medium">{value ? value.percent + "%" : "…"}</span>
             </span>
           ))}
+          {firstRisk ? (
+            <span className="flex items-start gap-1 text-2xs text-warning">
+              <Clock3Icon className="mt-0.5 size-3 shrink-0" aria-hidden />
+              <span>
+                {firstRisk.label} · {firstRisk.estimate}
+              </span>
+            </span>
+          ) : null}
         </button>
       }
     />

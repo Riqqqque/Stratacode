@@ -3,7 +3,7 @@
 <p align="center">A local coding workspace for Windows with an Android companion.</p>
 <p align="center">
   <a href="https://github.com/Riqqqque/Stratacode/releases/latest/download/Stratacode-Setup.exe"><strong>Install for Windows</strong></a> &nbsp; · &nbsp;
-  <a href="https://github.com/Riqqqque/Stratacode/releases/latest/download/Stratacode-Android.apk"><strong>Download Android</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Riqqqque/Stratacode/releases/download/v0.5.9/Stratacode-Android.apk"><strong>Download Android</strong></a> &nbsp; · &nbsp;
   <a href="https://github.com/Riqqqque/Stratacode/releases/latest">Release notes and checksums</a>
 </p>
 
@@ -15,7 +15,7 @@ Run **[Stratacode-Setup.exe](https://github.com/Riqqqque/Stratacode/releases/lat
 
 Each person runs their own desktop and connects their own accounts. The public build excludes the optional Cursor SDK.
 
-Choose **Start**. Adding folders from session history and reading provider usage are optional.
+Choose **Start**. ChatGPT needs [Codex CLI](https://developers.openai.com/codex/cli/), Claude needs [Claude Code](https://code.claude.com/docs/en/setup), and OpenCode needs [OpenCode](https://opencode.ai/docs/). Install the tool on the computer running the chat. When offered, **Install Codex and connect** handles setup for you. Otherwise follow the installation guide, restart Stratacode if the command is still missing, and choose **Check again**. Adding folders from session history and reading provider usage are optional.
 
 - Use **Projects +** to open a local folder. Hover over its name to set the default orchestrator and master instruction. The default applies to new chats. An existing chat keeps its selected model.
 - Start with **New chat** at the top left. Search chats above the project list. Open several projects at once or use the double chevrons to expand and collapse them all.
@@ -23,6 +23,12 @@ Choose **Start**. Adding folders from session history and reading provider usage
 - Type `/polish` before or after a draft for a local English cleanup. Review and edit the result before sending.
 - Open **Agents** in the upper right to inspect the current conversation and its provider-reported subagents.
 - Open **Usage** to choose which providers can supply usage data. Provider account terms and charges still apply.
+
+### Longer tasks
+
+- Use `/persistent` with a task to set a continuing goal on a supported connection. Use `/overnight` for a goal that asks for a verification report. Work starts immediately. Keep the computer awake and check the active goal before leaving it unattended.
+- Use `/compete` to compare separate approaches in Git worktrees. Each run consumes its own allowance or API credits.
+- Review the permission level in each chat. Full access lets the agent work outside the project. Choose a restricted mode for unfamiliar code.
 
 ## Connect your phone
 
@@ -80,12 +86,12 @@ Run the following PowerShell commands from the repository root. Choose a new out
 ```powershell
 $kit = Join-Path $PWD ".local/desktop-kit"
 $runtime = Join-Path $PWD ".local/openrouter-runtime"
-$out = Join-Path $PWD ".local/build-0.5.9"
+$out = Join-Path $PWD ".local/build-0.5.10"
 npm install --prefix $kit --save-exact "@electron/asar@4.2.0" rcedit@5.0.2
 npm install --prefix $runtime --ignore-scripts --save-exact "@earendil-works/pi-coding-agent@1.11.0"
 
 Set-Location desktop
-$env:APP_VERSION = "0.5.9"
+$env:APP_VERSION = "0.5.10"
 $env:STRATACODE_PUBLIC_BUILD = "1"
 $env:T3CODE_WEB_SOURCEMAP = "0"
 $env:PNPM_CONFIG_MANAGE_PACKAGE_MANAGER_VERSIONS = "false"

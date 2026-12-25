@@ -28,7 +28,8 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { ChevronRightIcon } from "lucide-react";
+import { ArrowRightLeftIcon, ChevronRightIcon } from "lucide-react";
+import { needsProviderHandoff } from "@t3tools/client-runtime/handoff";
 import { ModelListRow } from "./ModelListRow";
 import { ModelPickerSidebar } from "./ModelPickerSidebar";
 import { useProviderWorkspaceSnapshotRefresh } from "./useProviderWorkspaceSnapshotRefresh";
@@ -354,6 +355,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
   /** Keeps the open provider tab's catalog fresh for this directory. */
   workspaceCwd?: string | null;
   activeInstanceId: ProviderInstanceId;
+  handoffSourceId?: ProviderInstanceId | undefined;
   model: string;
   selectedModels?: ReadonlyArray<{ instanceId: ProviderInstanceId; model: string }>;
   onToggleModel?: (instanceId: ProviderInstanceId, model: string) => void;
@@ -816,6 +818,17 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
 
   const selectedEntry =
     selectedInstanceId === "favorites" ? undefined : entryByInstanceId.get(selectedInstanceId);
+  const previewHandoff =
+    !isSearching &&
+    props.handoffSourceId !== undefined &&
+    selectedEntry !== undefined &&
+    isProviderInstancePickerReady(selectedEntry) &&
+    needsProviderHandoff(
+      props.handoffSourceId,
+      selectedEntry.instanceId,
+      entryByInstanceId.get(props.handoffSourceId)?.snapshot,
+      selectedEntry.snapshot,
+    );
   const providerSetupEntries =
     !isSearching && canOpenProviderSetup
       ? instanceEntries.filter(
@@ -1161,6 +1174,17 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               onTouchStart={(e) => e.stopPropagation()}
             />
 
+            {previewHandoff ? (
+              <div className="flex items-start gap-1.5 border-b border-border/60 px-3 py-2 text-xs leading-snug text-muted-foreground">
+                <ArrowRightLeftIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+                <span>
+                  <T>
+                    Choose a model to continue this chat. The next send shares context unless you
+                    start fresh.
+                  </T>
+                </span>
+              </div>
+            ) : null}
             <ModelPickerList
               listRef={modelListRef}
               itemKeys={filteredItemKeys}

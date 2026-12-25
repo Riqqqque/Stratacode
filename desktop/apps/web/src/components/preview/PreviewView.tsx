@@ -844,19 +844,26 @@ export function PreviewView({
         submitted = true;
       }
       const { annotation: picked, submission, screenshotFailed = false } = result;
-      // Send annotations even if the optional crop fails or stalls; drop failed screenshots so prompts cannot
-      // claim an attachment.
-      const capture = capturePreviewAnnotationScreenshot(picked);
-      const cropDropped = screenshotFailed || capture.status === "failed";
+      // Elements still provide DOM context without an image. A circle or drawing alone
+      // would leave the model guessing what "this" refers to, so hold it for review.
+      const capture = screenshotFailed
+        ? ({ status: "failed" } as const)
+        : capturePreviewAnnotationScreenshot(picked);
+      const holdForReview =
+        capture.status !== "captured" &&
+        picked.elements.length === 0 &&
+        (picked.regions.length > 0 || picked.strokes.length > 0);
       const annotation = capture.status === "failed" ? { ...picked, screenshot: null } : picked;
       if (capture.status === "captured") await readComposerImageBytes(capture.file);
       addPreviewAnnotation(threadRef, annotation);
-      if (cropDropped) {
+      if (holdForReview || capture.status === "failed") {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt`Could not capture the picked element`,
-            description: gt`The annotation was kept without the screenshot.`,
+            title: gt`Could not capture the preview`,
+            description: holdForReview
+              ? gt`Your feedback is in the draft. Capture the area again before sending.`
+              : gt`The annotation was kept without the screenshot.`,
           }),
         );
       }
@@ -878,6 +885,7 @@ export function PreviewView({
       }
       if (
         submission === "send" &&
+        !holdForReview &&
         readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope)
       ) {
         onSendAnnotation?.(annotation, image);

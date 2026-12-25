@@ -167,7 +167,8 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
         ...base,
         installed: false,
         models: [],
-        message: "Set up Codex to get started.",
+        message:
+          "Install the Codex CLI on the computer running Stratacode before signing in with ChatGPT.",
         auth: { status: "unauthenticated" as const },
       };
     if (executable.value.source === "managed" && (yield* updateChecksEnabled))

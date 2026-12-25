@@ -65,6 +65,15 @@ const COMPOSER_PULL_REQUEST_RESULT_LIMIT = 12;
 // React Compiler will not cache `items` around inline gt`` calls, which re-rendered every row per keypress.
 const MODEL_COMMAND_DESCRIPTION = msg("Switch response model for this thread");
 const POLISH_COMMAND_DESCRIPTION = msg("Refine this draft locally and review it before sending");
+const PERSISTENT_COMMAND_DESCRIPTION = msg(
+  "Keep working toward a goal. Use /persistent off to stop.",
+);
+const OVERNIGHT_DESCRIPTION = msg(
+  "Start now, verify the work and leave a morning report in this chat.",
+);
+const COMPETE_DESCRIPTION = msg(
+  "Shift-click models in a new Git chat to compare independent solutions.",
+);
 const SIDE_COMMAND_DESCRIPTION = msg("Ask a side question in a new side chat");
 const BTW_COMMAND_DESCRIPTION = msg("Same as /side");
 const FORK_COMMAND_DESCRIPTION = msg("Fork from the last response");
@@ -297,6 +306,27 @@ export function useComposerMenuItems({
                 label: "/polish",
                 description: messages(POLISH_COMMAND_DESCRIPTION),
               },
+              {
+                id: "slash:persistent",
+                type: "slash-command",
+                command: "persistent",
+                label: "/persistent",
+                description: messages(PERSISTENT_COMMAND_DESCRIPTION),
+              },
+              {
+                id: "slash:overnight",
+                type: "slash-command",
+                command: "overnight",
+                label: "/overnight",
+                description: messages(OVERNIGHT_DESCRIPTION),
+              },
+              {
+                id: "slash:compete",
+                type: "slash-command",
+                command: "compete",
+                label: "/compete",
+                description: messages(COMPETE_DESCRIPTION),
+              },
             ] as const)
           : []),
         ...(sideChatAvailable
@@ -374,6 +404,9 @@ export function useComposerMenuItems({
         (item) =>
           (item.command.name !== "compact" || compactSlashCommandAvailable) &&
           item.command.name.toLowerCase() !== "polish" &&
+          item.command.name.toLowerCase() !== "persistent" &&
+          item.command.name.toLowerCase() !== "overnight" &&
+          item.command.name.toLowerCase() !== "compete" &&
           item.command.name !== "fork" &&
           (item.command.name !== "clear" || !freshSessionAvailable),
       );

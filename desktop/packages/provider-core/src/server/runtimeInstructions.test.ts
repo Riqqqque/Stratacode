@@ -6,6 +6,12 @@ import {
 } from "./runtimeInstructions.ts";
 
 describe("buildRuntimeInstructions", () => {
+  it.each(["Codex", "Claude Code"])("identifies the host separately from %s", (harness) => {
+    const instructions = buildRuntimeInstructions({ harness, agentFeedback: "auto" });
+    assert.include(instructions, `running in Stratacode through the ${harness} harness`);
+    assert.notInclude(instructions, "T3 Code");
+  });
+
   it("lists a multi-folder thread's folders and leaves single-folder text unchanged", () => {
     const base = { runtimeMode: "full-access", interactionMode: "default" } as const;
     const single = buildRuntimeInstructions({ harness: "Codex" });

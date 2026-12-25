@@ -40,6 +40,7 @@ import { OpenAI } from "../Icons";
 import { Alert, AlertTitle } from "../ui/alert";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { PaceIcon, ResetCreditDialog, barColor, usePaceMark, useResetCredit } from "./UsageLimits";
+import { forecastLabel, subscriptionForecast } from "./subscriptionForecast";
 import {
   collectExternalUsageLinks,
   collectLimitNotices,
@@ -157,6 +158,11 @@ function SegmentPopover({
   const remaining = remainingPercent(window);
   const displayed = usageLimitDisplayPercent(remaining, showUsed);
   const timeLeft = paceRemainingPercent(window, now);
+  const estimate = forecastLabel(
+    subscriptionForecast(window, account.limits.checkedAt, now),
+    now,
+    m,
+  );
   const resetsIn = formatResetsIn(window, now, m, "in");
   const where =
     account.environments.length > 0
@@ -224,6 +230,7 @@ function SegmentPopover({
               : gt`${{ timeLeft }}% left by now`}
           </Row>
         ) : null}
+        {estimate ? <Row label={gt`Forecast`}>{estimate}</Row> : null}
         {reset && reset.restoresPercent > 0 ? (
           <Row label={gt({ context: "a reset credit restores part of the pool" })`Restores`}>
             {gt`+${{ percent: reset.restoresPercent }}% of pool`}
@@ -654,6 +661,12 @@ function PoolWindowCard({
   const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const m = useMessages();
   const nextRefill = pool.resets.find((reset) => reset.at > now && reset.restoresPercent > 0);
+  // Account clocks and rates differ. For pools, show forecasts on each segment instead.
+  const member = pool.members.length === 1 ? pool.members[0] : undefined;
+  const forecast = member
+    ? subscriptionForecast(member.window, member.account.limits.checkedAt, now)
+    : null;
+  const estimate = forecastLabel(forecast, now, m);
   return (
     <div className="grid items-center gap-x-6 gap-y-3 rounded-lg border border-border/60 p-4 md:grid-cols-[11rem_minmax(0,1fr)]">
       <div className="flex flex-col gap-1">
@@ -687,6 +700,23 @@ function PoolWindowCard({
         ) : null}
       </div>
       <PoolBar pool={pool} color={color} now={now} />
+      {estimate ? (
+        <p className="text-xs text-muted-foreground md:col-span-2">
+          <span
+            className={cn(
+              "font-medium",
+              forecast?.kind === "earlyLimit" ? "text-warning" : "text-foreground",
+            )}
+          >
+            {estimate}
+          </span>
+          {forecast?.kind === "earlyLimit" ||
+          forecast?.kind === "remaining" ||
+          forecast?.kind === "nearReset" ? (
+            <T> · Estimated from average usage since this window began.</T>
+          ) : null}
+        </p>
+      ) : null}
       {description ? (
         <p className="text-xs text-muted-foreground md:col-span-2">{description}</p>
       ) : null}
@@ -699,8 +729,8 @@ type ExternalUsageLink = ReturnType<typeof collectExternalUsageLinks>[number];
 function ExternalUsageMessage({ link }: { readonly link: ExternalUsageLink }) {
   return link.url === CHATGPT_USAGE_URL ? (
     <T>
-      Stratacode cannot show limits for ChatGPT connections. View your usage in ChatGPT, or use a Codex
-      CLI subscription login to see limits here.
+      Stratacode cannot show limits for ChatGPT connections. View your usage in ChatGPT, or use a
+      Codex CLI subscription login to see limits here.
     </T>
   ) : (
     (link.message ?? null)

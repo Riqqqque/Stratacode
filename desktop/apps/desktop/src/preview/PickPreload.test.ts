@@ -2,6 +2,7 @@ import type { PreviewAnnotationPayload } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
 
 import {
+  ANNOTATION_SEND_ENABLED_CHANNEL,
   CANCEL_PICK_CHANNEL,
   ELEMENT_PICKED_CHANNEL,
   START_PICK_CHANNEL,
@@ -27,7 +28,7 @@ vi.mock("electron", () => ({
 
 vi.mock("./PageWorldBridge.ts", () => ({ pageWorld: { elementContext: pageElementContext } }));
 
-const startAnnotation = (): ShadowRoot => {
+const startAnnotation = (canSend = false): ShadowRoot => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -45,7 +46,8 @@ const startAnnotation = (): ShadowRoot => {
     }
   }
   using attachShadow = vi.spyOn(Element.prototype, "attachShadow");
-  for (const listener of ipcListeners.get(START_PICK_CHANNEL) ?? []) listener({}, undefined, false);
+  for (const listener of ipcListeners.get(START_PICK_CHANNEL) ?? [])
+    listener({}, undefined, canSend);
   const shadowRoot = attachShadow.mock.results[0]?.value;
   if (!(shadowRoot instanceof ShadowRoot)) throw new Error("annotation overlay did not start");
   return shadowRoot;
@@ -77,6 +79,90 @@ const pickAndAttach = async (element: Element) => {
     ipcSend.calls.find(([channel]) => channel === ELEMENT_PICKED_CHANNEL) ?? [];
   return (annotation as PreviewAnnotationPayload | undefined)?.elements[0]?.element;
 };
+
+function pointer(type: string, x: number, y: number, pointerId = 1) {
+  document.body.dispatchEvent(
+    new PointerEvent(type, { clientX: x, clientY: y, pointerId, button: 0, bubbles: true }),
+  );
+}
+
+it("sends one circled crop with the comment, including reverse drags", async () => {
+  ipcSend.calls.length = 0;
+  using listeners = vi.spyOn(HTMLButtonElement.prototype, "addEventListener");
+  const shadow = startAnnotation(true);
+  const buttons = Array.from(shadow.querySelectorAll("button"));
+  const circle = buttons.find((button) => button.textContent === "Circle");
+  const send = buttons.find((button) => button.textContent === "Send to chat");
+  if (!circle || !send) throw new Error("Missing feedback controls");
+  circle.click();
+  expect(circle.getAttribute("aria-pressed")).toBe("true");
+  pointer("pointerdown", 190, 170);
+  pointer("pointermove", 130, 130);
+  pointer("pointerup", 90, 110);
+  const mark = shadow.querySelector<HTMLElement>("[data-region-id]");
+  expect(mark?.style.borderRadius).toBe("50%");
+  expect(mark?.style.width).toBe("100px");
+  const comment = shadow.querySelector("textarea")!;
+  comment.value = "  Move this left  ";
+  expect(send.hidden).toBe(false);
+  expect(send.disabled).toBe(false);
+  send.click();
+  expect(send.disabled).toBe(false);
+  const index = listeners.mock.contexts.findIndex(
+    (target, i) => target === send && listeners.mock.calls[i]?.[0] === "click",
+  );
+  const click = listeners.mock.calls[index]?.[1];
+  if (typeof click !== "function") throw new Error("Send listener missing");
+  click.call(send, { isTrusted: true } as MouseEvent);
+  click.call(send, { isTrusted: true } as MouseEvent);
+  await vi.waitFor(() =>
+    expect(ipcSend.calls.filter(([channel]) => channel === ELEMENT_PICKED_CHANNEL)).toHaveLength(1),
+  );
+  const [, annotation, crop, mode] = ipcSend.calls.find(
+    ([channel]) => channel === ELEMENT_PICKED_CHANNEL,
+  )!;
+  expect(annotation).toMatchObject({
+    comment: "Move this left",
+    elements: [],
+    regions: [{ rect: { x: 90, y: 110, width: 100, height: 60 } }],
+  });
+  expect(crop).toEqual({ x: 70, y: 90, width: 140, height: 100 });
+  expect(mode).toBe("send");
+});
+
+it("hides direct send when unavailable, supports erase and ignores interrupted or tiny circles", () => {
+  const shadow = startAnnotation();
+  const send = Array.from(shadow.querySelectorAll("button")).find(
+    (button) => button.textContent === "Send to chat",
+  )!;
+  expect(send.hidden).toBe(true);
+  const key = (key: string, ctrlKey = false) =>
+    window.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey }));
+  key("c", true);
+  expect(document.documentElement.getAttribute("data-t3code-annotation-tool")).toBe("select");
+  key("c");
+  pointer("pointerdown", 10, 10);
+  pointer("pointerup", 11, 12);
+  pointer("pointerdown", 20, 20);
+  pointer("pointermove", 50, 80);
+  pointer("pointercancel", 50, 80);
+  pointer("pointerup", 50, 80);
+  expect(shadow.querySelector("[data-region-id]")).toBeNull();
+  pointer("pointerdown", 10, 10);
+  pointer("pointerup", 100, 100, 2);
+  expect(shadow.querySelector("[data-region-id]")).toBeNull();
+  pointer("pointerup", 100, 100);
+  expect(shadow.querySelector("[data-region-id]")).not.toBeNull();
+  for (const enabled of [true, false]) {
+    for (const listener of ipcListeners.get(ANNOTATION_SEND_ENABLED_CHANNEL) ?? [])
+      listener({}, enabled);
+    expect(send.hidden).toBe(!enabled);
+  }
+  key("e");
+  pointer("pointerdown", 55, 55);
+  expect(shadow.querySelector("[data-region-id]")).toBeNull();
+  expect(send.disabled).toBe(true);
+});
 
 it("restores an edited element's inline !important style when the annotation is cancelled", () => {
   const element = document.createElement("div");

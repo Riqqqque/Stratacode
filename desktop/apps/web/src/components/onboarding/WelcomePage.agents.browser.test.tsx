@@ -327,6 +327,35 @@ const codexDeviceCode: Partial<ProviderAuthState> = {
   },
 };
 
+it("explains missing CLIs and can recheck the host without installing or signing in", async () => {
+  setup([agent("codex", "Codex", notInstalled), agent("claudeAgent", "Claude Code", notInstalled)]);
+  signInsStartWith({ codex: codexDeviceCode });
+  await using _screen = await mountWelcome();
+  expect(pageText()).toContain("Install Codex CLI on this host to connect ChatGPT.");
+  expect(pageText()).toContain("Install Claude Code on this host to connect Claude.");
+  state.refreshProviders.mockClear();
+  state.refreshProviders.mockRejectedValueOnce(new Error("offline"));
+  await click("Check again");
+  expect(pageText()).toContain("Couldn't check installed agents");
+  await click("Check again");
+  expect(state.refreshProviders).toHaveBeenCalledWith({ environmentId: primaryId, input: {} });
+  expect(pageText()).toContain("Still missing?");
+  expect(state.startProviderInstall).not.toHaveBeenCalled();
+  expect(state.startProviderAuth).not.toHaveBeenCalled();
+  await act(async () => {
+    setProviders([
+      agent("codex", "Codex", signedOut),
+      agent("claudeAgent", "Claude Code", signedOut),
+    ]);
+  });
+  expect(pageText()).not.toContain("Check again");
+  expect(pageText()).not.toContain("Install Codex CLI");
+  expect(pageText()).toContain("Installed · Sign in next");
+  await click("Set up Codex");
+  await vi.waitFor(() => expect(state.startProviderAuth).toHaveBeenCalledOnce());
+  expect(state.startProviderInstall).not.toHaveBeenCalled();
+});
+
 it("starts with three closed rows, then installs every agent at once and opens the first", async () => {
   setup([
     agent("antigravity", "Antigravity", notInstalled),

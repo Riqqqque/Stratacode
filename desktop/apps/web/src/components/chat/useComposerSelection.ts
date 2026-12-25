@@ -246,7 +246,11 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       explicit: true,
       replaceOptions: true,
     });
-    setStickyComposerModelSelection(nextModelSelection);
+    // A cross-provider pick is only a preview until the next send. In particular, an
+    // OpenRouter preview must never change which account a new chat will use.
+    if (!threadHasStarted(activeThread) || instanceId === activeThread.modelSelection.instanceId) {
+      setStickyComposerModelSelection(nextModelSelection);
+    }
     if (!isLocalDraftThread) applyThreadModelPick(composerDraftTarget);
     if (options?.focusComposer !== false) scheduleComposerFocus();
   };

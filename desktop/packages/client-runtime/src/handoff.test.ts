@@ -38,6 +38,43 @@ const projection = {
 } as unknown as OrchestrationV2ThreadProjection;
 
 describe("pending context handoff", () => {
+  const provider = (instanceId: ProviderInstanceId, driver: string, groupKey: string) =>
+    ({ instanceId, driver, continuation: { groupKey } }) as unknown as ServerProvider;
+  const source = provider(from, "codex", "personal");
+  it.each([
+    ["claudeAgent", "claudeAgent", "personal", true],
+    ["orchat-openrouter", "pi", "personal", true],
+    ["codex_work", "codex", "work", true],
+    ["codex_alias", "codex", "personal", false],
+  ] as const)(
+    "distinguishes a native continuation from a handoff to %s",
+    (id, driver, group, expected) => {
+      const instanceId = ProviderInstanceId.make(id);
+      const selection = { instanceId, model: "other", options: [{ id: "effort", value: "high" }] };
+      const pending = resolvePendingHandoff(projection, selection, [
+        source,
+        provider(instanceId, driver, group),
+      ]);
+      expect(pending !== null).toBe(expected);
+      if (expected) expect(pending?.to).toBe(selection);
+    },
+  );
+
+  it("keeps the original source until a target actually starts, including a failed preparation", () => {
+    const failed = {
+      ...projection.runs[0]!,
+      ...run("failed", 2, to, "replacement"),
+      status: "failed" as const,
+      startedAt: null,
+    };
+    const unavailable = { ...projection, runs: [...projection.runs, failed] };
+    const target = { instanceId: to, model: "replacement" };
+    expect(resolvePendingHandoff(unavailable, target, [])?.from).toEqual([
+      projection.runs[0]!.modelSelection,
+    ]);
+    expect(resolvePendingHandoff(unavailable, projection.runs[0]!.modelSelection, [])).toBeNull();
+    expect(resolvePendingHandoff({ ...projection, visibleTurnItems: [] }, target, [])).toBeNull();
+  });
   it("appears on selection, updates the destination, and disappears on returning", () => {
     expect(resolvePendingHandoff(projection, { instanceId: to, model: "first" }, [])).toEqual({
       from: [{ instanceId: from, model: "source" }],

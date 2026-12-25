@@ -146,7 +146,7 @@ ipcRenderer.on(RECORDING_POINTER_CHANNEL, (_event, point: unknown) => {
     );
 });
 
-type AnnotationTool = "select" | "marquee" | "draw" | "erase";
+type AnnotationTool = "select" | "marquee" | "circle" | "draw" | "erase";
 
 interface SelectedElement {
   id: string;
@@ -636,6 +636,10 @@ function startAnnotation(
   toolbar.className =
     "pointer-events-auto fixed top-2.5 left-1/2 flex -translate-x-1/2 gap-0.5 rounded-lg border border-border bg-popover/95 p-1 text-popover-foreground shadow-lg backdrop-blur-xl";
   toolbar.style.zIndex = String(CHROME_LAYER_Z_INDEX);
+  toolbar.style.width = "max-content";
+  toolbar.style.maxWidth = "calc(100vw - 16px)";
+  toolbar.style.flexWrap = "wrap";
+  toolbar.style.justifyContent = "center";
   root.appendChild(toolbar);
 
   const editor = document.createElement("div");
@@ -978,16 +982,25 @@ function startAnnotation(
   composerRow.appendChild(dragHandle);
 
   const submit = createButton("Attach", "Attach annotation and screenshot (Enter)");
+  const send = createButton(
+    "Send to chat",
+    "Send feedback and the marked screenshot now (Ctrl/Cmd+Enter)",
+  );
+  send.className +=
+    " h-8 shrink-0 border-primary bg-primary px-3 text-primary-foreground shadow-sm hover:bg-primary/90";
+  const actions = document.createElement("div");
+  actions.className = "flex min-w-0 items-center justify-end gap-1 px-2 pb-2";
+  actions.style.flexWrap = "wrap";
+  actions.append(submit, send);
   const updateSendHint = () => {
+    send.hidden = !sendEnabled;
     submit.title = sendEnabled
-      ? "Attach annotation and screenshot (Enter). Send with Cmd/Ctrl+Enter."
+      ? "Add to the chat draft without sending (Enter)"
       : "Attach annotation and screenshot (Enter)";
   };
   updateSendHint();
-  submit.className +=
-    " h-8 shrink-0 border-primary bg-primary px-3 text-primary-foreground shadow-sm hover:bg-primary/90";
-  composerRow.appendChild(submit);
-  editor.append(composerRow, voiceRow, voiceProgress);
+  submit.className += " h-8 shrink-0 border-border bg-muted px-3";
+  editor.append(composerRow, voiceRow, voiceProgress, actions);
 
   const stylePanel = document.createElement("div");
   stylePanel.className =
@@ -1012,6 +1025,7 @@ function startAnnotation(
   }
   let tool: AnnotationTool = isPdf ? "marquee" : "select";
   let dragStart: PreviewAnnotationPoint | null = null;
+  let drawingPointer: number | null = null;
   let activeStroke: {
     target: PreviewAnnotationStrokeTarget;
     geometry: StrokeGeometry;
@@ -1046,6 +1060,7 @@ function startAnnotation(
     }
     editor.style.display = hasTargets ? "flex" : "none";
     submit.disabled = !hasTargets || voicePhase === "preparing" || pendingCapture;
+    send.disabled = submit.disabled;
     submit.style.opacity = hasTargets ? "1" : "0.45";
     adjust.disabled = !hasTargets;
     stylePanel.style.display = editorExpanded && selected.size > 0 ? "grid" : "none";
@@ -1059,12 +1074,14 @@ function startAnnotation(
   const refreshToolButtons = (): void => {
     for (const [candidate, button] of toolButtons) {
       const active = candidate === tool;
+      button.setAttribute("aria-pressed", String(active));
       button.classList.toggle("bg-primary/10", active);
       button.classList.toggle("text-primary", active);
       button.classList.toggle("text-foreground", !active);
     }
     if (tool !== "select") clearHoverOutline();
-    if (tool !== "marquee") marqueeBox.style.display = "none";
+    marqueeBox.style.display = "none";
+    marqueeBox.style.borderRadius = tool === "circle" ? "50%" : "3px";
     document.documentElement.setAttribute("data-t3code-annotation-tool", tool);
   };
 
@@ -1404,6 +1421,7 @@ function startAnnotation(
   const tools: ReadonlyArray<[AnnotationTool, string, string]> = [
     ["select", "Select", "Select elements (V)"],
     ["marquee", "Region", "Draw a region or marquee-select elements (R)"],
+    ["circle", "Circle", "Drag around a detail to mark it for the chat (C)"],
     ["draw", "Draw", "Draw freehand (D)"],
     ["erase", "Erase", "Remove an annotation target (E)"],
   ];
@@ -1411,6 +1429,7 @@ function startAnnotation(
     const button = createButton(label, title);
     button.className += " h-8 px-2.5 text-sm";
     button.addEventListener("click", () => {
+      if (dragStart || pendingCapture) return;
       tool = candidate;
       refreshToolButtons();
     });
@@ -1650,6 +1669,7 @@ function startAnnotation(
   };
 
   const onPointerMove = (event: PointerEvent): void => {
+    if (pendingCapture || (drawingPointer !== null && event.pointerId !== drawingPointer)) return;
     if (isAnnotationNode(event.target as Element)) {
       clearHoverOutline();
       return;
@@ -1660,7 +1680,7 @@ function startAnnotation(
       return;
     }
     clearHoverOutline();
-    if (tool === "marquee" && dragStart) {
+    if ((tool === "marquee" || tool === "circle") && dragStart) {
       positionBox(
         marqueeBox,
         normalizeRect(dragStart.x, dragStart.y, event.clientX, event.clientY),
@@ -1684,7 +1704,13 @@ function startAnnotation(
   };
 
   const onPointerDown = (event: PointerEvent): void => {
-    if (event.button !== 0 || isAnnotationNode(event.target as Element)) return;
+    if (
+      pendingCapture ||
+      drawingPointer !== null ||
+      event.button !== 0 ||
+      isAnnotationNode(event.target as Element)
+    )
+      return;
     event.preventDefault();
     event.stopPropagation();
     if (tool === "select") {
@@ -1697,6 +1723,7 @@ function startAnnotation(
       return;
     }
     dragStart = { x: event.clientX, y: event.clientY };
+    drawingPointer = event.pointerId;
     if (tool === "draw") {
       const geometry = startStroke(dragStart);
       const stroke: PreviewAnnotationStrokeTarget = {
@@ -1723,14 +1750,16 @@ function startAnnotation(
   };
 
   const onPointerUp = (event: PointerEvent): void => {
-    if (!dragStart) return;
+    if (!dragStart || event.pointerId !== drawingPointer) return;
     event.preventDefault();
     event.stopPropagation();
-    if (tool === "marquee") {
+    if (tool === "marquee" || tool === "circle") {
       const rect = normalizeRect(dragStart.x, dragStart.y, event.clientX, event.clientY);
       marqueeBox.style.display = "none";
       if (isUsableRect(rect)) {
-        const found = selectElementsInRect(rect);
+        // A circle marks pixels, including canvas content. Keep its exact crop even when
+        // the drag encloses a button that the normal marquee would snap to instead.
+        const found = tool === "circle" ? 0 : selectElementsInRect(rect);
         if (found === 0) {
           const region: PreviewAnnotationRegionTarget = { id: nextId("region"), rect };
           regions.push(region);
@@ -1739,6 +1768,12 @@ function startAnnotation(
             "color-mix(in srgb, var(--t3-primary) 6%, transparent)",
           );
           regionBox.setAttribute("data-region-id", region.id);
+          if (tool === "circle") {
+            regionBox.style.borderRadius = "50%";
+            regionBox.style.borderWidth = "3px";
+            regionBox.style.background = "transparent";
+            regionBox.style.boxShadow = "0 0 0 1px white, inset 0 0 0 1px white";
+          }
           positionBox(regionBox, rect);
           root.appendChild(regionBox);
         }
@@ -1749,7 +1784,19 @@ function startAnnotation(
       activeStroke = null;
     }
     dragStart = null;
+    drawingPointer = null;
     updateStatus();
+  };
+
+  const cancelDrawing = (): void => {
+    activeStroke?.group.remove();
+    activeStroke = null;
+    dragStart = null;
+    drawingPointer = null;
+    marqueeBox.style.display = "none";
+  };
+  const onPointerCancel = (event: PointerEvent): void => {
+    if (event.pointerId === drawingPointer) cancelDrawing();
   };
 
   const onClick = (event: MouseEvent): void => {
@@ -1805,6 +1852,7 @@ function startAnnotation(
     if (editor.style.display !== "none") sendVoice("focus");
   };
   const onWindowBlur = (): void => {
+    cancelDrawing();
     sendVoice("blur");
     clearHoverOutline();
   };
@@ -1823,6 +1871,7 @@ function startAnnotation(
     window.removeEventListener("pointermove", onPointerMove, true);
     window.removeEventListener("pointerdown", onPointerDown, true);
     window.removeEventListener("pointerup", onPointerUp, true);
+    window.removeEventListener("pointercancel", onPointerCancel, true);
     window.removeEventListener("pointerout", onPointerOut, true);
     window.removeEventListener("click", onClick, true);
     window.removeEventListener("blur", onWindowBlur);
@@ -1887,11 +1936,20 @@ function startAnnotation(
       teardown(true);
       return;
     }
-    if (shadowRoot.activeElement?.matches("input, textarea, select")) return;
+    if (
+      shadowRoot.activeElement?.matches("input, textarea, select") ||
+      dragStart ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      event.isComposing
+    )
+      return;
     // Only a letter falls back to its physical key; Dvorak's "." on KeyE is not E.
     const keys = /^\p{L}$/u.test(event.key) ? resolveEventKeys(event) : new Set<string>();
     if (keys.has("v")) tool = "select";
     else if (keys.has("r")) tool = "marquee";
+    else if (keys.has("c")) tool = "circle";
     else if (keys.has("d")) tool = "draw";
     else if (keys.has("e")) tool = "erase";
     else return;
@@ -1910,11 +1968,16 @@ function startAnnotation(
       }
       return;
     }
-    if (pendingCapture || (selected.size === 0 && regions.length === 0 && strokes.length === 0))
+    if (
+      pendingCapture ||
+      dragStart ||
+      (selected.size === 0 && regions.length === 0 && strokes.length === 0)
+    )
       return;
     pendingCapture = true;
     submit.disabled = true;
-    submit.textContent = "Capturing…";
+    send.disabled = true;
+    (submission === "send" ? send : submit).textContent = "Capturing…";
     // Snapshot the submitted comment before context lookup lets the user edit it.
     const submittedComment = comment.value.trim();
     const submittedRegions = [...regions];
@@ -1976,6 +2039,9 @@ function startAnnotation(
   submit.addEventListener("click", (event) => {
     if (event.isTrusted) submitAnnotation("attach");
   });
+  send.addEventListener("click", (event) => {
+    if (event.isTrusted) submitAnnotation("send");
+  });
   const handleOverlayKey = (event: KeyboardEvent): void => {
     if (event.type === "keyup") onVoiceKeyUp(event);
     if (event.type !== "keydown") return;
@@ -1991,6 +2057,7 @@ function startAnnotation(
   window.addEventListener("pointermove", onPointerMove, { capture: true, passive: false });
   window.addEventListener("pointerdown", onPointerDown, { capture: true, passive: false });
   window.addEventListener("pointerup", onPointerUp, { capture: true, passive: false });
+  window.addEventListener("pointercancel", onPointerCancel, { capture: true });
   window.addEventListener("pointerout", onPointerOut, { capture: true, passive: true });
   window.addEventListener("click", onClick, { capture: true, passive: false });
   window.addEventListener("blur", onWindowBlur);
@@ -2023,6 +2090,7 @@ function startAnnotation(
     setSendEnabled: (enabled) => {
       sendEnabled = enabled;
       updateSendHint();
+      queueEditorLayout();
     },
     handleOverlayKey,
   };

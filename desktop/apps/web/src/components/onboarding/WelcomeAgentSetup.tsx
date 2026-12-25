@@ -592,6 +592,16 @@ export function SetupAgentRow({
         gt`Checking…`
       ) : waiting ? (
         installedLine
+      ) : phase === "install" || phase === "terminalInstall" ? (
+        provider.driver === "codex" ? (
+          gt`Install Codex CLI on this host to connect ChatGPT.`
+        ) : provider.driver === "claudeAgent" ? (
+          gt`Install Claude Code on this host to connect Claude.`
+        ) : (
+          gt`Installation required before sign-in.`
+        )
+      ) : phase === "signIn" || phase === "terminalSignIn" ? (
+        gt`Installed · Sign in next`
       ) : (
         gt`Not set up`
       );

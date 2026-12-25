@@ -78,6 +78,7 @@ import {
 import { msg, T, useGT, useMessages, Var, plural, part, n } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";
+import { resolveRuntimeModeOption } from "../chat/runtimeModeConfig";
 
 import { useRightPanelStore } from "../../rightPanelStore";
 import { useOpenPrLink } from "../../lib/openPullRequestLink";
@@ -1361,6 +1362,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     (["top", "middle", "bottom"] as const).some((line) =>
       props.layout[line].some((token) => token.id === "title" && token.form === "wrap"),
     );
+  const access = thread.runtimeMode ? resolveRuntimeModeOption(thread.runtimeMode, messages) : null;
+  const accessHint =
+    access &&
+    (thread.interactionMode === "plan"
+      ? gt`Plan mode. Configured permissions: ${{ mode: access.label }}. Actions may be restricted.`
+      : gt`Configured permissions: ${{ mode: access.label }}. ${{ description: access.description }}`);
   const title = isRenaming ? (
     <ThreadRenameInput
       title={renamingTitle}
@@ -1414,6 +1421,20 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       )}
       dir={textDirection(thread.title)}
     >
+      {access && accessHint ? (
+        <span
+          data-chat-access={thread.runtimeMode}
+          title={accessHint}
+          role="img"
+          aria-label={accessHint}
+          className={cn(
+            "me-1.5 inline-flex align-[-0.1em]",
+            thread.interactionMode === "plan" ? "text-warning" : "opacity-70",
+          )}
+        >
+          <access.icon className="size-3" aria-hidden="true" />
+        </span>
+      ) : null}
       {thread.title}
       {isRegeneratingTitle ? (
         <ActivityShimmerOverlay className="truncate">{thread.title}</ActivityShimmerOverlay>

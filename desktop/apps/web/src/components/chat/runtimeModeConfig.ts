@@ -38,7 +38,7 @@ export const runtimeModeConfig: Record<
   },
   "full-access": {
     label: msg("Full access"),
-    description: msg("Allow commands and edits without prompts."),
+    description: msg("Requests Codex full access or Claude bypass permissions for commands and edits. Plan mode, provider policies and connected tools can still restrict actions."),
     // An open lock reads like a closed one at small sizes; a crossed shield does not.
     icon: ShieldOffIcon,
   },

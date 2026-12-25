@@ -116,6 +116,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   size?: ComposerControlSize;
   compact?: boolean;
   isComposerOwned?: boolean;
+  handoffSourceId?: ProviderInstanceId | undefined;
   disabled?: boolean;
   terminalOpen?: boolean;
   open?: boolean;
@@ -319,6 +320,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
 
   const picker = (
     <ModelPickerContent
+      handoffSourceId={props.handoffSourceId}
       searchInputRef={searchInputRef}
       environmentId={props.environmentId}
       workspaceCwd={props.workspaceCwd ?? null}

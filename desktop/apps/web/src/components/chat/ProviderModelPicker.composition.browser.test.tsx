@@ -16,7 +16,13 @@ import { ProviderModelPicker } from "./ProviderModelPicker";
 
 const instanceId = ProviderInstanceId.make("codex");
 
-function Picker({ keybindings = [] }: { keybindings?: ResolvedKeybindingsConfig }) {
+function Picker({
+  keybindings = [],
+  handoffSourceId,
+}: {
+  keybindings?: ResolvedKeybindingsConfig;
+  handoffSourceId?: ProviderInstanceId;
+}) {
   const [model, setModel] = useState("original");
   return (
     <>
@@ -24,6 +30,7 @@ function Picker({ keybindings = [] }: { keybindings?: ResolvedKeybindingsConfig 
       <ProviderModelPicker
         environmentId={null}
         activeInstanceId={instanceId}
+        handoffSourceId={handoffSourceId}
         model={model}
         lockedProvider={null}
         instanceEntries={deriveProviderInstanceEntries([
@@ -59,6 +66,22 @@ function Picker({ keybindings = [] }: { keybindings?: ResolvedKeybindingsConfig 
     </>
   );
 }
+
+it("previews provider handoff without changing models and hides it on return", async () => {
+  await using screen = await render(
+    <Picker handoffSourceId={ProviderInstanceId.make("claudeAgent")} />,
+  );
+  await page.getByRole("button", { name: "Choose model" }).click();
+  const hint = page.getByText(/The next send shares context/);
+  await expect.element(hint).toBeVisible();
+  await expect
+    .element(screen.getByRole("status", { name: "Selected model" }))
+    .toHaveTextContent("original");
+  await screen.rerender(<Picker handoffSourceId={instanceId} />);
+  await expect.element(hint).not.toBeInTheDocument();
+  await expect.element(page.getByPlaceholder("Search models...")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+});
 
 it("keeps composition keys out of model selection and dismissal", async () => {
   await using screen = await render(<Picker />);

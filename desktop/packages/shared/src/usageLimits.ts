@@ -24,6 +24,44 @@ import { isLocalLoopbackHost, isWildcardHost } from "./hostClassification.ts";
 
 const MINUTE = 60_000;
 
+/** Match the account types reported by the native CLIs, never a display name or model prefix. */
+export function nativeSubscription(provider: ServerProvider | undefined) {
+  if (
+    !provider?.installed ||
+    !provider.enabled ||
+    !isProviderAvailable(provider) ||
+    provider.auth.status !== "authenticated" ||
+    provider.auth.endpoint ||
+    provider.modelsRetained ||
+    (provider.status !== "ready" && provider.status !== "warning")
+  )
+    return false;
+  const type = provider.auth.type?.toLowerCase().replace(/[\s_-]+/g, "");
+  if (provider.driver === "codex") return type === "chatgpt";
+  return (
+    provider.driver === "claudeAgent" &&
+    /^(?:max|pro|team|enterprise|maxplan|max5|max20|claude(?:max(?:5x|20x)?|pro|team|enterprise)subscription)$/.test(
+      type ?? "",
+    )
+  );
+}
+
+export function subscriptionPair(
+  source: ServerProvider | undefined,
+  target: ServerProvider | undefined,
+  model: string,
+) {
+  return (
+    !!source &&
+    !!target &&
+    source.driver !== target.driver &&
+    nativeSubscription(source) &&
+    nativeSubscription(target) &&
+    target.status === "ready" &&
+    target.models.some((m) => m.slug === model && !m.isCustom && !m.isLegacy)
+  );
+}
+
 // Seat-based Codex plans spend credits only after their plan windows. An empty
 // credit balance is a hard limit only on plans without those windows.
 export function planUsageWindows(
@@ -156,6 +194,16 @@ export function resolveNewThreadModelSelection(input: {
   const fallback = input.providers.find(
     (entry) => entry.instanceId === input.fallbackSelection?.instanceId,
   );
+  // A saved instance can be signed back in with a different billing method.
+  const route = input.settings?.subscriptionFallback;
+  if (
+    route &&
+    (route.source !== selection.instanceId ||
+      route.target !== input.fallbackSelection.instanceId ||
+      route.model !== input.fallbackSelection.model ||
+      !subscriptionPair(provider, fallback, route.model))
+  )
+    return unchanged;
   if (
     !provider ||
     !window ||

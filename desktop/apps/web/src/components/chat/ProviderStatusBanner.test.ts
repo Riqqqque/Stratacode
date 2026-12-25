@@ -3,6 +3,7 @@ import { ProviderDriverKind, ProviderInstanceId, type ServerProvider } from "@t3
 import {
   dismissProviderStatusBannerForSession,
   getProviderStatusBannerKey,
+  getProviderStatusMessage,
   getProviderStatusDismissalKey,
   isProviderStatusBannerDismissedForSession,
   shouldShowProviderStatusBanner,
@@ -89,6 +90,54 @@ describe("banner dismissal", () => {
 });
 
 describe("welcomeSetupFor", () => {
+  const missingCli: ServerProvider = {
+    ...provider,
+    installed: false,
+    status: "error",
+    auth: { status: "unknown" },
+    setup: { canInstall: true, canAuthenticate: true },
+    message: "Executable missing from PATH.",
+  };
+  it("names the tool needed to connect each account, including managed Codex", () => {
+    expect(getProviderStatusMessage(missingCli)).toMatch(/Codex CLI.*ChatGPT/);
+    expect(
+      getProviderStatusMessage({ ...missingCli, driver: ProviderDriverKind.make("claudeAgent") }),
+    ).toMatch(/Claude Code CLI.*Claude/);
+    const managed = {
+      ...missingCli,
+      status: "warning",
+      auth: { status: "unauthenticated" },
+    } as const;
+    expect(welcomeSetupFor(managed)).toBe("install");
+    expect(getProviderStatusMessage(managed)).toContain("Codex CLI");
+    expect(
+      getProviderStatusMessage({
+        ...missingCli,
+        setup: { canInstall: false, canAuthenticate: true },
+      }),
+    ).toContain("binary path");
+  });
+  it.each([
+    "Codex provider status has not been checked in this session yet.",
+    "Provider probe timed out.",
+  ])("keeps the diagnostic for inconclusive discovery: %s", (message) => {
+    const checking = { ...missingCli, status: "warning", message } as const;
+    expect(welcomeSetupFor(checking)).toBeNull();
+    expect(getProviderStatusMessage(checking)).toBe(message);
+  });
+  it("preserves other diagnostics for disabled, legacy and signed-out providers", () => {
+    const { setup: _setup, ...legacy } = missingCli;
+    expect(getProviderStatusMessage(legacy)).toBe(legacy.message);
+    expect(welcomeSetupFor({ ...missingCli, enabled: false })).toBeNull();
+    expect(
+      getProviderStatusMessage({
+        ...missingCli,
+        installed: true,
+        auth: { status: "unauthenticated" },
+        message: "Please sign in.",
+      }),
+    ).toBe("Please sign in.");
+  });
   it("sends a CLI that was never installed, or a signed-out one, to Welcome when the server can set it up", () => {
     const canSetUp = { canInstall: true, canAuthenticate: true };
     const missing = { installed: false, status: "error", auth: { status: "unknown" } } as const;

@@ -48,9 +48,11 @@ import {
 } from "./CodexSetupSection.logic";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 
+import { missingProviderTool, ProviderPrerequisite } from "./ProviderPrerequisite";
 const noop = () => undefined;
 
 interface CodexSetupSectionProps {
+  readonly environmentLabel?: string;
   readonly environmentId: EnvironmentId;
   readonly instanceId: ProviderInstanceId;
   readonly provider: ServerProvider | undefined;
@@ -66,8 +68,18 @@ interface CodexSetupSectionProps {
 export function CodexSetupSection(props: CodexSetupSectionProps) {
   const gt = useGT();
   const content =
-    props.mode === "existing" ? null : !props.provider?.setup?.canAuthenticate ? (
-      <SettingsRow title={gt`ChatGPT account`} description={gt`Preparing sign-in.`} />
+    props.mode === "existing" ? null : !props.provider?.setup?.canAuthenticate &&
+      !props.provider?.setup?.canInstall ? (
+      props.provider && missingProviderTool(props.provider) ? (
+        <ProviderPrerequisite
+          provider={props.provider}
+          environmentId={props.environmentId}
+          environmentLabel={props.environmentLabel ?? gt`the selected device`}
+          disabled={!!props.readOnly}
+        />
+      ) : (
+        <SettingsRow title={gt`ChatGPT account`} description={gt`Preparing sign-in.`} />
+      )
     ) : (
       <ManagedCodexSetup
         key={`${props.environmentId}:${props.instanceId}`}
@@ -117,6 +129,7 @@ export function AddManagedCodexAccountDialog({
 }
 
 function ManagedCodexSetup({
+  environmentLabel,
   environmentId,
   instanceId,
   provider,
@@ -232,7 +245,12 @@ function ManagedCodexSetup({
       void refreshProviders({ environmentId, input: { instanceId } });
     }
   }, [awaitingProvider, auth?.phase, refreshProviders, environmentId, instanceId]);
-  const startingAutomatically = autoStart && !autoStartHandled;
+  const startingAutomatically =
+    autoStart &&
+    !autoStartHandled &&
+    provider?.setup?.canInstall === true &&
+    !installQuery.error &&
+    !authQuery.error;
   const waitingForAuthState =
     awaitingProvider === "sign-in" && !authenticated && (auth === null || auth.phase === "idle");
   const authInProgress =
@@ -526,7 +544,10 @@ function ManagedCodexSetup({
       gt`Signed in with ChatGPT.`
     )
   ) : (
-    (reconnectEmail ?? gt`Use your ChatGPT subscription.`)
+    (reconnectEmail ??
+    (!installed && provider?.setup?.canInstall
+      ? gt`ChatGPT requires Codex CLI. Stratacode will install it before sign-in.`
+      : gt`Use your ChatGPT subscription.`))
   );
 
   const handoffUrl =
@@ -574,7 +595,9 @@ function ManagedCodexSetup({
     !handoff && auth?.phase === "waiting" && url ? (
       <div className="flex w-full flex-col gap-3 text-xs leading-relaxed text-muted-foreground">
         <p>
-          <T>If sign-in doesn't return to Stratacode, paste the URL from the final localhost page.</T>
+          <T>
+            If sign-in doesn't return to Stratacode, paste the URL from the final localhost page.
+          </T>
         </p>
         <form
           className="flex flex-col gap-2 sm:flex-row sm:items-center"
@@ -686,6 +709,17 @@ function ManagedCodexSetup({
 
   return (
     <section aria-label={gt`Codex setup`} className="divide-y divide-border/50">
+      {!installed &&
+      !installActive &&
+      provider &&
+      (!provider.setup?.canInstall || installation?.phase === "failed") ? (
+        <ProviderPrerequisite
+          provider={provider}
+          environmentId={environmentId}
+          environmentLabel={environmentLabel ?? gt`the selected device`}
+          disabled={!!readOnly}
+        />
+      ) : null}
       {accountPicker}
       <SettingsRow
         title={gt`ChatGPT account`}
@@ -778,7 +812,9 @@ function ManagedCodexSetup({
                     ? gt`Setting up...`
                     : hasSavedAccount
                       ? gt`Reconnect account`
-                      : gt`Continue with ChatGPT`}
+                      : !installed && provider?.setup?.canInstall
+                        ? gt`Install Codex and connect`
+                        : gt`Continue with ChatGPT`}
                 </ChatGptConnectionButton>
                 {hasSavedAccount ? (
                   <Button

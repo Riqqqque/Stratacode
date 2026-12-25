@@ -243,7 +243,7 @@ export function PreviewChromeRow({
                 ? pickDisabledReason
                 : pickActive
                   ? gt`Cancel annotation (Esc)`
-                  : gt`Annotate elements, regions, and drawings`
+                  : gt`Select an element, circle an area or draw. Attach feedback or send it to this chat.`
             }
           >
             <MousePointerClick className={cn(pickActive && "text-primary")} />

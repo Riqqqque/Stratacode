@@ -38,6 +38,7 @@ import {
   subagentCardDetail,
 } from "@t3tools/client-runtime/state/subagent-display";
 import {
+  OPENROUTER_CHAT_PREFIX,
   ProviderDriverKind,
   type ModelSelection,
   type OrchestrationV2ModelSwitch,
@@ -829,6 +830,7 @@ export function HandoffRow(props: {
   readonly providers: ReadonlyArray<ServerProvider>;
   readonly pending?: boolean;
   readonly failed?: boolean;
+  readonly onUndo?: (() => void) | undefined;
 }) {
   const gt = useGT();
   const { from: fromEndpoints, to } = props.endpoints;
@@ -837,7 +839,13 @@ export function HandoffRow(props: {
   const entries = settings ? applyProviderInstanceSettings(derived, settings, null) : derived;
   return (
     <TimelineSystemDivider
-      label={props.pending ? gt`Context handoff pending` : gt`Context handoff`}
+      label={
+        props.failed
+          ? gt`Context handoff failed`
+          : props.pending
+            ? gt`Context handoff pending`
+            : gt`Context handoff`
+      }
       icon={ArrowRightLeftIcon}
       centerDetail
       tone={props.failed ? "danger" : "neutral"}
@@ -866,6 +874,23 @@ export function HandoffRow(props: {
             ) : null}
             <HandoffEndpoint entries={entries} instanceId={to.instanceId} model={to.model} />
           </span>
+          {props.pending && props.onUndo ? (
+            <>
+              <span className="text-xs text-muted-foreground">
+                {to.instanceId.startsWith(OPENROUTER_CHAT_PREFIX)
+                  ? gt`Next send shares context and uses OpenRouter credits.`
+                  : gt`Next send shares chat context. Long history may be shortened.`}
+              </span>
+              <button
+                type="button"
+                className="rounded-sm px-1 py-0.5 text-xs font-medium text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+                aria-label={gt`Undo provider handoff`}
+                onClick={props.onUndo}
+              >
+                <T>Undo</T>
+              </button>
+            </>
+          ) : null}
         </span>
       }
     />

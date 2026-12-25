@@ -364,6 +364,14 @@ const SETTINGS_SEARCH_ITEMS = [
     environmentOnly: true,
   },
   {
+    id: "subscription-fallback",
+    title: msg("Continue on another subscription"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("automatic provider fallback usage limit subscription handoff")],
+    environmentOnly: true,
+  },
+  {
     id: "default-permissions",
     title: msg("Permissions"),
     to: "/settings/threads",

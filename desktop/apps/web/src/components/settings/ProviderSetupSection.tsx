@@ -351,6 +351,8 @@ function ProviderSetupActions({
       />
 
       <ProviderAuthenticationSection
+        installing={installActive}
+        managedInstall={provider.setup?.canInstall === true}
         environmentId={environmentId}
         environmentLabel={environmentLabel}
         instanceId={instanceId}

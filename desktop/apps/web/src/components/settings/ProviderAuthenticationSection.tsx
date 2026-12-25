@@ -30,6 +30,7 @@ import { SettingsRow } from "./settingsLayout";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { readProviderAuthCallbackMode } from "./providerSignInRouting";
+import { missingProviderTool, ProviderPrerequisite } from "./ProviderPrerequisite";
 
 const ProviderAuthTerminal = lazy(() => import("./ProviderAuthTerminal"));
 
@@ -39,12 +40,16 @@ export function ProviderAuthenticationSection({
   instanceId,
   provider,
   readOnly,
+  installing = false,
+  managedInstall = false,
 }: {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string;
   readonly instanceId: ProviderInstanceId;
   readonly provider: ServerProvider;
   readonly readOnly: boolean;
+  readonly installing?: boolean;
+  readonly managedInstall?: boolean;
 }) {
   const m = useMessages();
   const gt = useGT();
@@ -175,6 +180,19 @@ export function ProviderAuthenticationSection({
 
   function updateDraft(name: string, value: string) {
     setDraft({ id: draftId, values: { ...values, [name]: value } });
+  }
+
+  if (!active && !signedIn && !readOnly && missingProviderTool(provider)) {
+    if (installing) return null;
+    return (
+      <ProviderPrerequisite
+        key={instanceId}
+        provider={provider}
+        environmentId={environmentId}
+        environmentLabel={environmentLabel}
+        managed={managedInstall}
+      />
+    );
   }
 
   return (

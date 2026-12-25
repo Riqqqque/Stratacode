@@ -112,10 +112,57 @@ export function hasProviderSetup(status: ServerProvider): boolean {
  * installed, or sign in a signed-out one. Null for every other state, which keeps its usual banner.
  */
 export function welcomeSetupFor(status: ServerProvider): "install" | "signIn" | null {
+  if (!status.enabled || status.status === "disabled") return null;
+  if (inconclusiveCliCheck(status)) return null;
   if (!status.installed) return status.setup?.canInstall === true ? "install" : null;
   return status.auth.status === "unauthenticated" && status.setup?.canAuthenticate === true
     ? "signIn"
     : null;
+}
+
+// Initial snapshots report installed=false while discovery is still in progress.
+function inconclusiveCliCheck(status: ServerProvider) {
+  return (
+    !status.installed &&
+    (status.modelsRetained ||
+      status.status === "ready" ||
+      /timed? out|timeout|still checking|checking provider|has not been checked/i.test(
+        status.message ?? "",
+      ))
+  );
+}
+
+function missingCliHint(status: ServerProvider, resolve: MessageResolver) {
+  if (status.installed || !status.enabled || status.status === "disabled" || !status.setup)
+    return null;
+  if (inconclusiveCliCheck(status)) return null;
+  if (status.driver === "codex") {
+    return status.setup.canInstall
+      ? resolve(
+          msg(
+            "Install the Codex CLI on the computer running this chat before signing in with ChatGPT. The ChatGPT desktop app alone is not enough.",
+          ),
+        )
+      : resolve(
+          msg(
+            "Check the Codex CLI binary path in provider settings, then refresh before signing in with ChatGPT.",
+          ),
+        );
+  }
+  if (status.driver === "claudeAgent") {
+    return status.setup.canInstall
+      ? resolve(
+          msg(
+            "Install the Claude Code CLI on the computer running this chat before signing in with Claude.",
+          ),
+        )
+      : resolve(
+          msg(
+            "Check the Claude Code CLI binary path in provider settings, then refresh before signing in with Claude.",
+          ),
+        );
+  }
+  return null;
 }
 
 /** Components pass `useMessages()` so the message follows a language switch. */
@@ -130,6 +177,8 @@ export function getProviderStatusMessage(
   ) {
     return status.compatibilityAdvisory.message;
   }
+  const prerequisite = missingCliHint(status, resolve);
+  if (prerequisite) return prerequisite;
   if (status.message) return status.message;
   const providerName = status.displayName?.trim() || formatProviderDriverKindLabel(status.driver);
   if (!status.installed && hasProviderSetup(status)) {
@@ -180,12 +229,15 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
     if (!status || !canRefresh || refreshingRef.current) return;
     refreshingRef.current = true;
     setIsRefreshing(true);
-    await refreshProviders({
-      environmentId,
-      input: { instanceId: status.instanceId, refreshModels: true },
-    });
-    refreshingRef.current = false;
-    setIsRefreshing(false);
+    try {
+      await refreshProviders({
+        environmentId,
+        input: { instanceId: status.instanceId, refreshModels: true },
+      });
+    } finally {
+      refreshingRef.current = false;
+      setIsRefreshing(false);
+    }
   };
 
   if (!status || getProviderStatusBannerKey(status) === null) {
@@ -230,12 +282,24 @@ export const ProviderStatusBanner = memo(function ProviderStatusBanner({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span>
                 {setup === "install"
-                  ? gt`Install it and sign in. It takes about a minute.`
+                  ? (missingCliHint(status, messages) ??
+                    gt`Install it on this computer before signing in.`)
                   : gt`Sign in to use it here.`}
               </span>
               <Button size="xs" onClick={openSetup}>
                 {gt`Set up ${{ provider: providerName }}`}
               </Button>
+              {setup === "install" && canRefresh ? (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={isRefreshing}
+                  onClick={() => void refresh()}
+                >
+                  <RefreshIcon />
+                  {isRefreshing ? gt`Checking…` : gt`Check again`}
+                </Button>
+              ) : null}
             </div>
           </AlertDescription>
           <AlertAction>

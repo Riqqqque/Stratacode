@@ -3042,6 +3042,27 @@ export default function ChatView(props: ChatViewProps) {
     serverProjection,
     pendingHandoffSelectionUsable ? pendingHandoffSelection : null,
     freshSessionPending,
+    !isSendBusy &&
+      canOperateThread &&
+      multipleModelSelections === null &&
+      composerModelSelectionExplicit &&
+      composerSelectedModelSelection !== null &&
+      composerDraftTarget === baseComposerDraftTarget &&
+      typeof composerDraftTarget !== "string" &&
+      composerSelectedModelSelection.instanceId !== composerThreadModelSelection?.instanceId
+      ? () => {
+          const store = useComposerDraftStore.getState();
+          const draft = store.getComposerDraft(composerDraftTarget);
+          if (
+            !draft?.modelSelectionExplicit ||
+            draft.activeProvider !== composerSelectedModelSelection.instanceId ||
+            draft.modelSelectionByProvider[draft.activeProvider] !== composerSelectedModelSelection
+          )
+            return;
+          cancelHeldComposerSend(composerTargetKey(composerDraftTarget));
+          store.releaseModelSelection(composerDraftTarget, composerSelectedModelSelection);
+        }
+      : undefined,
   );
   const compactThreadUnavailable =
     !canOperateThread ||
@@ -5004,6 +5025,7 @@ function usePendingHandoffRow(
   projection: ThreadStructure | null,
   selection: ModelSelection | null | undefined,
   freshSession: boolean,
+  undo: (() => void) | undefined,
 ) {
   const providers = useAtomValue(
     providersIgnoringCheckedAtAtom(providerEnvironmentId ?? environmentId),
@@ -5018,6 +5040,7 @@ function usePendingHandoffRow(
         endpoints={endpoints}
         providers={resolveProvidersForCwd(available, cwd)}
         pending
+        onUndo={undo}
       />
     </div>
   );

@@ -592,6 +592,7 @@ function AgentsSection({
   const [terminalSession, setTerminalSession] = useState<AgentTerminalSession | null>(null);
   const [moreOpen, setMoreOpen] = useState<boolean | null>(null);
   const [addingProvider, setAddingProvider] = useState(false);
+  const [recheck, setRecheck] = useState<"idle" | "pending" | "failed" | "checked">("idle");
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the environment to refresh its provider list when the environment changes
   useEffect(() => {
@@ -701,6 +702,10 @@ function AgentsSection({
   const needsWork = (instanceId: ProviderInstanceId) =>
     toSetUp.some((provider) => provider.instanceId === instanceId);
   const openId = openSetupAgent(setup.queue, needsWork);
+  const missingAgent = toSetUp.some((provider) => {
+    const step = stepOf(provider);
+    return step === "install" || step === "terminalInstall";
+  });
 
   // A chat banner's Set up opens this page to set up its agent; that waits for the agent's status.
   const bannerSetupStartedRef = useRef(false);
@@ -831,6 +836,33 @@ function AgentsSection({
               settingsLink={(actionLabel) => settingsAction(provider, actionLabel)}
             />
           ))}
+          {canSetUp && missingAgent && openId === null ? (
+            <div className="flex items-center justify-between gap-3 py-2 text-xs text-muted-foreground">
+              <span role="status">
+                {recheck === "failed"
+                  ? gt`Couldn't check installed agents. Reconnect to this host and try again.`
+                  : recheck === "checked"
+                    ? gt`Still missing? Restart Stratacode on the computer running your agents.`
+                    : gt`Already installed an agent on this host?`}
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={checking || recheck === "pending"}
+                onClick={async () => {
+                  setRecheck("pending");
+                  try {
+                    const result = await refreshProviders({ environmentId, input: {} });
+                    setRecheck(result._tag === "Failure" ? "failed" : "checked");
+                  } catch {
+                    setRecheck("failed");
+                  }
+                }}
+              >
+                {recheck === "pending" ? gt`Checking…` : gt`Check again`}
+              </Button>
+            </div>
+          ) : null}
           {found.map((provider) => (
             <AgentRow
               key={provider.instanceId}

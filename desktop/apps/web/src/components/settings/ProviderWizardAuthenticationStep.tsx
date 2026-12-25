@@ -7,6 +7,7 @@ import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
 import { Button } from "../ui/button";
 import { WizardFooter, WizardPanel } from "../ui/wizard";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
+import { missingProviderTool } from "./ProviderPrerequisite";
 import { ProviderSetupSection } from "./ProviderSetupSection";
 import { SettingsGroup } from "./SettingsGroup";
 import { SettingsRow } from "./settingsLayout";
@@ -55,7 +56,7 @@ export function ProviderWizardAuthenticationStep({
               onEnable={() => undefined}
               displayName={provider.displayName ?? provider.driver}
             />
-          ) : provider && (canAuthenticate || signedIn) ? (
+          ) : provider && (canAuthenticate || signedIn || missingProviderTool(provider)) ? (
             <ProviderAuthenticationSection
               environmentId={environmentId}
               environmentLabel={environmentLabel}

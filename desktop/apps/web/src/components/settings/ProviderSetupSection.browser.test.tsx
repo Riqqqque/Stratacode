@@ -16,6 +16,7 @@ const setup = vi.hoisted(() => ({
   installation: null as ProviderInstallState | null,
   authState: vi.fn(() => "auth"),
   installState: vi.fn(() => "installation"),
+  refresh: vi.fn(),
   startAuth: vi.fn(),
   completeAuth: vi.fn(),
   respondAuth: vi.fn(),
@@ -33,6 +34,7 @@ vi.mock(import("../../state/server"), async (original) => {
     ...actual,
     serverEnvironment: {
       ...actual.serverEnvironment,
+      refreshProviders: setup.refresh as never,
       providerAuthState: setup.authState as never,
       providerInstallState: setup.installState as never,
       startProviderAuth: setup.startAuth as never,
@@ -169,6 +171,7 @@ function resetSetup() {
     message: null,
   };
   for (const command of [
+    setup.refresh,
     setup.startAuth,
     setup.completeAuth,
     setup.cancelAuth,
@@ -182,6 +185,38 @@ function resetSetup() {
   setup.confirm.mockReset().mockResolvedValue(false);
 }
 
+describe("Provider prerequisites", () => {
+  for (const [driver, name] of [
+    ["codex", "ChatGPT needs Codex CLI"],
+    ["claudeAgent", "Install Claude Code"],
+    ["opencode", "Install OpenCode"],
+  ] as const) {
+    it("explains missing " + driver + " and retries without sign-in", async () => {
+      resetSetup();
+      setup.auth = authState({ phase: "idle", flowId: null, authorizationUrl: null });
+      const missing = {
+        ...provider,
+        driver: ProviderDriverKind.make(driver),
+        installed: false,
+        setup: { ...provider.setup!, canInstall: false, canAuthenticate: false },
+      };
+      await using screen = await renderSetup({ provider: missing });
+      expect(screen.container.textContent).toContain(name);
+      expect(screen.container.textContent).toContain("Remote Google device");
+      setup.refresh.mockResolvedValueOnce({ _tag: "Failure" });
+      await screen.click("Check again");
+      expect(screen.container.textContent).toContain("Couldn’t reach");
+      await screen.click("Check again");
+      expect(setup.refresh).toHaveBeenCalledWith({
+        environmentId,
+        input: { instanceId, refreshModels: true },
+      });
+      expect(setup.startAuth).not.toHaveBeenCalled();
+      await screen.rerender(section({ provider: { ...missing, installed: true } }));
+      expect(screen.button("Check again")).toBeNull();
+    });
+  }
+});
 describe("Antigravity setup", () => {
   it("waits for verified auth after submitting a callback to the selected environment", async () => {
     resetSetup();

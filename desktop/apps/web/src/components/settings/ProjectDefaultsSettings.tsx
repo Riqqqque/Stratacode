@@ -9,6 +9,7 @@ import {
 } from "@t3tools/contracts";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { subscriptionPair } from "@t3tools/shared/usageLimits";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 
@@ -476,7 +477,10 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
       });
       return;
     }
-    updateSettings({ defaultModelSelection: value });
+    updateSettings({
+      defaultModelSelection: value,
+      ...(!isProjectScope && settings.subscriptionFallback && { subscriptionFallback: null }),
+    });
   };
 
   const modelRow = (
@@ -623,7 +627,9 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
         mixedFallback || settings.fallbackModelSelection !== null ? (
           <SettingResetButton
             ariaLabel={gt`Reset fallback model to default`}
-            onClick={() => updateSettings({ fallbackModelSelection: null })}
+            onClick={() =>
+              updateSettings({ fallbackModelSelection: null, subscriptionFallback: null })
+            }
           />
         ) : null
       }
@@ -656,6 +662,7 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
                   return;
                 }
                 updateSettings({
+                  subscriptionFallback: null,
                   fallbackModelSelection: pickModelSelection(
                     mixedFallback ? null : settings.fallbackModelSelection,
                     instanceId,
@@ -674,6 +681,7 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
                 triggerClassName={SETTINGS_PICKER_TRIGGER_CLASSNAME}
                 onModelOptionsChange={(options) =>
                   updateSettings({
+                    subscriptionFallback: null,
                     fallbackModelSelection: createModelSelection(
                       fallbackSelection.instanceId,
                       fallbackSelection.model,
@@ -693,6 +701,49 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
     />
   ) : null;
 
+  const source = settings.defaultModelSelection;
+  const backup = settings.fallbackModelSelection;
+  const eligible =
+    targets.length === 1 &&
+    source &&
+    backup &&
+    subscriptionPair(
+      providers.find((p) => p.instanceId === source.instanceId),
+      providers.find((p) => p.instanceId === backup.instanceId),
+      backup.model,
+    );
+  const fallbackSwitch = !isProjectScope && (
+    <SettingsRow
+      serverScoped
+      settingKeys={["subscriptionFallback"]}
+      {...searchableSetting("subscription-fallback")}
+      description={
+        eligible
+          ? gt`If your default model runs out, share this chat's context with the fallback provider and continue there once. Requires remaining plan usage. Disable paid overages with your providers to avoid extra charges.`
+          : gt`Choose one environment and select a default and fallback model from different signed-in ChatGPT and Claude subscriptions. API keys do not qualify.`
+      }
+      control={
+        <Switch
+          aria-label={gt`Continue on another subscription`}
+          disabled={!eligible && !settings.subscriptionFallback}
+          checked={settings.subscriptionFallback != null}
+          onCheckedChange={(on) =>
+            updateSettings({
+              subscriptionFallback:
+                on && eligible && source && backup
+                  ? {
+                      source: source.instanceId,
+                      target: backup.instanceId,
+                      model: backup.model,
+                      enabledAt: Date.now(),
+                    }
+                  : null,
+            })
+          }
+        />
+      }
+    />
+  );
   return (
     <SettingsSection
       id={category === "source-control" ? "source-control-defaults" : "project-defaults"}
@@ -709,12 +760,14 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
           {modelRow}
           <ProjectTeamSettings providers={providers} />
           {fallbackRow}
+          {fallbackSwitch}
           {workspaceRow}
         </>
       ) : category === "general" ? (
         <>
           {modelRow}
           {fallbackRow}
+          {fallbackSwitch}
           <SettingsRow
             serverScoped
             settingKeys={["defaultRuntimeMode"]}

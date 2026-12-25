@@ -20,6 +20,10 @@ import {
   polishCommandDraft,
   polishDraft,
 } from "./components/chat/composerPolish";
+import {
+  searchSlashCommandItems,
+  slashCommandItemsForPromptPosition,
+} from "./components/chat/composerSlashCommandSearch";
 import { carryDisplacedCustomAnswerIntoPrompt } from "./pendingUserInput";
 import { formatTerminalContextReference } from "./lib/terminalContext";
 
@@ -256,6 +260,22 @@ describe("composerSubmissionIntentForKey", () => {
 });
 
 describe("detectComposerTrigger", () => {
+  it("offers persistent at the start and closes autocomplete while entering a goal or off", () => {
+    const item = {
+      type: "slash-command",
+      command: "persistent",
+      label: "/persistent",
+      id: "slash:persistent",
+      description: "Keep working toward a goal",
+    } as const;
+    const menu = slashCommandItemsForPromptPosition([item], true);
+    expect(searchSlashCommandItems(menu, "/pers")).toEqual([item]);
+    expect(slashCommandItemsForPromptPosition([item], false)).toEqual([]);
+    for (const text of ["/persistent ", "/persistent fix tests", "/persistent off"]) {
+      expect(detectComposerTrigger(text, text.length)).toBeNull();
+    }
+  });
+
   it.each(["\u3000"])("detects completion after Unicode space %j", (space) => {
     for (const [token, kind, query] of [
       ["@src", "path", "src"],

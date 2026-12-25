@@ -34,6 +34,24 @@ describe("resolveSendEnvMode", () => {
 });
 
 describe("resolveProjectSettings", () => {
+  it("defaults new chats to full access and preserves stricter project and account choices", () => {
+    for (const id of [null, projectId]) {
+      expect(resolveProjectSettings(DEFAULT_SERVER_SETTINGS, id).settings.defaultRuntimeMode).toBe(
+        "full-access",
+      );
+    }
+    const settings = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
+      defaultRuntimeMode: "auto",
+      projectSettingsOverrides: { [projectId]: { defaultRuntimeMode: "approval-required" } },
+    });
+    expect(resolveProjectSettings(settings, projectId).settings.defaultRuntimeMode).toBe(
+      "approval-required",
+    );
+    expect(resolveProjectSettings(settings, otherProjectId).settings.defaultRuntimeMode).toBe(
+      "auto",
+    );
+  });
+
   it("applies overrides per key and reports their source", () => {
     const settings = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {
       defaultAutoPull: true,

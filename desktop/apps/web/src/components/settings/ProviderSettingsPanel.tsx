@@ -109,6 +109,7 @@ import { OpenRouterSetupButton, TextGeneratorsSettings } from "./TextGeneratorsS
 import { UsageProviderSettings } from "./UsageProviderSettings";
 import { ProviderSetupSection, readAntigravityAuthMethod } from "./ProviderSetupSection";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
+import { missingProviderTool } from "./ProviderPrerequisite";
 import { CodexSetupSection, CodexManagedRuntimeFields } from "./CodexSetupSection";
 import { readCodexSetupMode } from "./CodexSetupSection.logic";
 import { getProviderReinstallCommand } from "./providerStatus";
@@ -1455,6 +1456,7 @@ function ProviderInstanceRow({
           />
         ) : mode === "editor" && codexSetupMode === "managed" ? (
           <CodexSetupSection
+            environmentLabel={environmentLabel}
             environmentId={environmentId}
             instanceId={instanceId}
             provider={liveProvider}
@@ -1490,7 +1492,8 @@ function ProviderInstanceRow({
         ) : mode === "editor" &&
           !readOnly &&
           liveProvider &&
-          (liveProvider.setup?.canAuthenticate ||
+          (missingProviderTool(liveProvider) ||
+            liveProvider.setup?.canAuthenticate ||
             (liveProvider.driver === "acpRegistry" && liveProvider.installed)) ? (
           <ProviderAuthenticationSection
             key={`${environmentId}:${instanceId}`}

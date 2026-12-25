@@ -1,3 +1,4 @@
+import { displayOvernightTask } from "@t3tools/contracts";
 import type {
   EnvironmentId,
   OrchestrationV2PendingBackgroundTask,
@@ -135,6 +136,8 @@ export function goalNowItem(
 ): ThreadNowItem {
   const { isWorking, onSendCommand } = input;
   const presentation = presentProviderGoal(input.goal, isWorking, resolve);
+  const overnightTask = displayOvernightTask(presentation.objective);
+  const objective = overnightTask ?? presentation.objective;
   const controls = providerGoalControls({
     goal: input.goal,
     driver: input.driver,
@@ -146,6 +149,8 @@ export function goalNowItem(
     title: (
       <Popover>
         <PopoverTrigger openOnHover render={<InlineButton />}>
+          {overnightTask ? resolve(msg("Overnight")) : resolve(msg("Persistent"))}
+          {" · "}
           {presentation.title}
           {presentation.usage === null ? null : ` · ${presentation.usage}`}
         </PopoverTrigger>
@@ -155,11 +160,11 @@ export function goalNowItem(
           padding="compact"
           aria-label={resolve(msg("Goal objective"))}
         >
-          <p className="whitespace-pre-wrap wrap-anywhere text-sm">{presentation.objective}</p>
+          <p className="whitespace-pre-wrap wrap-anywhere text-sm">{objective}</p>
         </PopoverPopup>
       </Popover>
     ),
-    description: presentation.objective,
+    description: objective,
     actions: controls.canClear ? (
       <>
         {controls.canResume ? (
@@ -178,7 +183,7 @@ export function goalNowItem(
           tone="muted"
           onClick={() => void onSendCommand("/goal clear", resolve(msg("Failed to clear goal.")))}
         >
-          <T context="verb, clears the goal">Clear</T>
+          <T context="verb, clears the goal">Turn off</T>
         </InlineButton>
       </>
     ) : undefined,

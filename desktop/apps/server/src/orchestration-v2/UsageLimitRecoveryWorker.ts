@@ -7,6 +7,12 @@ import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { ProviderRegistry } from "../provider/ProviderRegistry.ts";
+import {
+  SubscriptionFallbackAttempt,
+  subscriptionFallbackCommand,
+  subscriptionDestinationReady,
+} from "./subscriptionFallback.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
@@ -27,6 +33,8 @@ const makeSweep = Effect.gen(function* () {
   const threads = yield* ThreadManagement.ThreadManagementService;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const settings = yield* ServerSettings.ServerSettingsService;
+  const providers = yield* ProviderRegistry;
+  const attempted = new Map<string, number>();
   const due = DueHint.make();
   yield* forkParked(
     Stream.runForEach(orchestrator.streamDomainEvents, (event) =>
@@ -42,11 +50,42 @@ const makeSweep = Effect.gen(function* () {
     const preferences = yield* settings.getSettings;
     const candidates = yield* projections.getLimitRecoveryCandidates({
       now,
-      autoResume: preferences.autoResumeLimitedThreads,
+      autoResume: preferences.autoResumeLimitedThreads || preferences.subscriptionFallback != null,
       snooze: preferences.snoozeLimitedThreads,
     });
     let acted = false;
+    for (const [id, expires] of attempted) if (expires <= nowMs) attempted.delete(id);
     for (const thread of candidates) {
+      const fallback = subscriptionFallbackCommand(thread, preferences, nowMs);
+      const route = preferences.subscriptionFallback;
+      if (fallback && route && !attempted.has(fallback.commandId)) {
+        attempted.set(fallback.commandId, nowMs + 5 * 60_000);
+        const switched = yield* Effect.gen(function* () {
+          // Refresh only on a new, confirmed limit. Do not generate a probe prompt.
+          yield* providers.refreshInstance(route.source);
+          yield* providers.refreshInstance(route.target);
+          yield* providers.refreshUsageLimits(route.target);
+          if (
+            !subscriptionDestinationReady(
+              yield* providers.getProviders,
+              preferences,
+              DateTime.toEpochMillis(yield* DateTime.now),
+            )
+          )
+            return false;
+          yield* threads.dispatch(fallback).pipe(
+            Effect.provideService(SubscriptionFallbackAttempt, {
+              id: fallback.commandId,
+              getProviders: providers.getProviders,
+            }),
+          );
+          return true;
+        }).pipe(Effect.catch(() => Effect.succeed(false)));
+        if (switched) {
+          acted = true;
+          continue;
+        }
+      }
       const command = limitRecoveryCommand(
         thread,
         preferences.autoResumeLimitedThreads,

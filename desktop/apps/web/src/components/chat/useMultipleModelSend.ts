@@ -45,6 +45,7 @@ import {
   startFanoutThread,
 } from "./chatViewSend";
 import type { useLocalDispatchState } from "./useLocalDispatchState";
+import { competeObjective, competitionReview, type Competitor } from "./compete";
 
 interface MultipleModelSendInput {
   readonly environmentId: EnvironmentId;
@@ -128,7 +129,12 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     let clearedDraft = false;
     let releasedComposer = false;
     let canRestoreDraft = () => false;
-    let startedCount = 0;
+    const competition = competeObjective(sendSnapshot.draftText) !== null;
+    const openThread = (threadId: ThreadId) =>
+      void navigate({
+        to: "/$environmentId/$threadId",
+        params: buildThreadRouteParams(scopeThreadRef(environmentId, threadId)),
+      });
     // Anything thrown here (an attachment the server can no longer take)
     // fails every selection; the draft restore below still runs.
     const sendResult = await settlePromise(async () => {
@@ -166,7 +172,8 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
         environmentId,
       );
       const starts = Promise.all(
-        targets.map(async (target) => {
+        targets.map(async (target): Promise<Competitor | null> => {
+          let candidate: Competitor | null = null;
           const started = await startFanoutThread({
             retryKey: JSON.stringify([
               routeThreadKey,
@@ -179,6 +186,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
             model: target.selection.model,
             uncertainSubmissions: uncertainSubmissionsRef.current,
             start: (targetThreadId) => {
+              candidate = { threadId: targetThreadId, selection: target.selection };
               return startThreadTurn({
                 environmentId,
                 input: {
@@ -221,20 +229,19 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                 },
               });
             },
-            openThread: (threadId) =>
-              void navigate({
-                to: "/$environmentId/$threadId",
-                params: buildThreadRouteParams(scopeThreadRef(environmentId, threadId)),
-              }),
+            openThread,
           });
-          if (started) startedCount += 1;
-          else failedSelections.push(target.selection);
+          return started ? candidate : null;
         }),
       );
       sendInFlightRef.current = false;
       resetLocalDispatch();
       releasedComposer = true;
-      await starts;
+      const candidates = await starts;
+      for (const [index, candidate] of candidates.entries()) {
+        if (candidate === null) failedSelections.push(targets[index]!.selection);
+      }
+      const startedCount = candidates.length - failedSelections.length;
       if (startedCount > 0) {
         toastManager.add(
           stackedThreadToast({
@@ -254,6 +261,65 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
       if (failedSelections.length === 0 && usesAttachmentUploads) {
         releaseDraftAttachments(attachmentsSnapshot);
       }
+      if (!competition || startedCount === 0) return;
+      const review = competitionReview(candidates);
+      if (review === null) {
+        toastManager.add(
+          stackedThreadToast({
+            type: "warning",
+            title: m(msg("Competition incomplete")),
+            description: m(
+              msg(
+                "Some candidates could not be confirmed. Check their chats before retrying. No comparison was queued.",
+              ),
+            ),
+            timeout: 0,
+          }),
+        );
+        return;
+      }
+      // Use the durable queue so the reviewer completes its own attempt first.
+      // A lost review acknowledgment must never restore the original candidate batch.
+      const queued = await settlePromise(() =>
+        startThreadTurn({
+          environmentId,
+          input: {
+            threadId: review.threadId,
+            message: {
+              messageId: newMessageId(),
+              role: "user",
+              text: review.text,
+              attachments: [],
+            },
+            modelSelection: review.selection,
+            runtimeMode,
+            interactionMode: DEFAULT_INTERACTION_MODE,
+            dispatchMode: "queue",
+            createdAt: new Date().toISOString(),
+          },
+        }),
+      );
+      const confirmed = queued._tag === "Success" && queued.value._tag === "Success";
+      toastManager.add(
+        stackedThreadToast({
+          type: confirmed ? "success" : "warning",
+          title: confirmed
+            ? m(msg("Comparison queued in the first chat"))
+            : m(msg("Comparison could not be confirmed")),
+          ...(!confirmed
+            ? {
+                description: m(
+                  msg("Check the first chat's queue. The candidates were already started."),
+                ),
+                timeout: 0,
+              }
+            : {}),
+          actionProps: {
+            children: m(msg("Open comparison")),
+            onClick: () => openThread(review.threadId),
+          },
+        }),
+      );
     });
     if (sendResult._tag === "Failure") {
       const error = squashAtomCommandFailure(sendResult);

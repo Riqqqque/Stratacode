@@ -153,6 +153,7 @@ import {
 import { useLinkedEnvironments } from "../../state/peerLinks";
 import { readEnvironmentScope, readPreparedConnection } from "../../state/session";
 import { ensureWorktreeLayoutApproved } from "../../worktreeLayoutApproval";
+import { competeCandidatePrompt, competeDraftError, competeObjective } from "./compete";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
@@ -837,6 +838,11 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     const multipleModelSelections = sendCtx.multipleModelSelections;
+    const competitionError = competeDraftError(promptAtSend, multipleModelSelections);
+    if (competitionError !== null) {
+      setThreadError(activeThread.id, competitionError);
+      return;
+    }
     const approvalFeedbackTarget = pendingApprovalsRef.current.find(
       (approval) =>
         approval.supportsFeedback && approval.requestId === sendCtx.shownPendingApprovalIds[0],
@@ -1241,11 +1247,22 @@ export function useComposerSend(input: ComposerSendInput) {
       liveAttachmentCapabilities(environmentId, composerFilesSnapshot, m);
 
     const multipleTargets: MultipleModelTarget[] = [];
+    const objective = competeObjective(sendSnapshot.draftText);
+    if (objective !== null) {
+      const error = competeDraftError(sendSnapshot.draftText, multipleModelSelections);
+      if (error !== null) {
+        setThreadError(threadIdForSend, error);
+        return;
+      }
+    }
     for (const resolved of resolveMultipleModelTargets(
       {
         selections: multipleModelSelections ?? [],
         providerInstanceEntries,
-        messageText: messageTextForSend,
+        messageText:
+          objective === null
+            ? messageTextForSend
+            : withReplyReference(competeCandidatePrompt(objective), replyTo),
       },
       m,
     )) {
