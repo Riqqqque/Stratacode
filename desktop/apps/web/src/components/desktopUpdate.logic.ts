@@ -118,6 +118,61 @@ export const manualUpdateGuidance = msg(
   "This copy can’t install updates. Run the AppImage directly or install the .deb on Ubuntu or Debian.",
 );
 
+/** Portable downloads stage on exit. They never enter the restart-and-install flow. */
+export function getPortableUpdateView(
+  state: DesktopUpdateState | null,
+  resolve: MessageResolver = mSource,
+) {
+  if (state?.status !== "manual" || !state.availableVersion || state.channel !== "latest")
+    return null;
+  const version = state.availableVersion;
+  switch (state.portableUpdate) {
+    case "ready":
+      return {
+        title: resolve(msg`Update ${{ version }} available`),
+        label: resolve(msg("Install on exit")),
+        detail: resolve(
+          msg("Download now and install when you quit. Your work can continue until then."),
+        ),
+        canStart: true,
+      };
+    case "failed":
+      return {
+        title: resolve(msg`Could not prepare update ${{ version }}`),
+        label: resolve(msg("Retry download")),
+        detail: state.message?.trim() || resolve(msg("Try again or download the ZIP manually.")),
+        canStart: true,
+      };
+    case "downloading": {
+      const percent = state.downloadPercent;
+      return {
+        title: resolve(msg`Preparing update ${{ version }}`),
+        label:
+          percent === null || !Number.isFinite(percent)
+            ? resolve(msg("Downloading…"))
+            : percent >= 100
+              ? resolve(msg("Verifying…"))
+              : resolve(msg`Downloading ${{ percent: Math.max(0, Math.floor(percent)) }}%`),
+        detail: resolve(msg("Keep Stratacode open while the update downloads and is verified.")),
+        canStart: false,
+      };
+    }
+    case "queued":
+      return {
+        title: resolve(msg`Update ${{ version }} ready`),
+        label: resolve(msg("Queued for exit")),
+        detail: resolve(
+          msg(
+            "When your work is finished, quit Stratacode from the system tray, then reopen it to use the update.",
+          ),
+        ),
+        canStart: false,
+      };
+    default:
+      return null;
+  }
+}
+
 export function getDesktopUpdateButtonTooltip(
   state: DesktopUpdateState,
   resolve: MessageResolver = mSource,
@@ -276,6 +331,7 @@ export async function installDesktopUpdate(
 
 export function canCheckForUpdate(state: DesktopUpdateState | null): boolean {
   if (!state) return false;
+  if (state.portableUpdate === "downloading" || state.portableUpdate === "queued") return false;
   return (
     state.status !== "checking" && state.status !== "downloading" && state.status !== "disabled"
   );

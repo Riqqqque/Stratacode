@@ -97,6 +97,34 @@ function setup(
 }
 
 describe("SidebarUpdatePill update everything", () => {
+  it("stages a portable update only on request and leaves the app open", async () => {
+    const offer: DesktopUpdateState = {
+      ...nightlyUpdate([]),
+      enabled: false,
+      status: "manual",
+      channel: "latest",
+      availableVersion: "1.0.1",
+      portableUpdate: "ready",
+    };
+    const queued: DesktopUpdateState = { ...offer, portableUpdate: "queued" };
+    const downloadUpdate = vi.fn(async () => {
+      mocks.update = queued;
+      mocks.notify();
+      return { accepted: true, completed: true, state: queued };
+    });
+    const installUpdate = vi.fn();
+    using _bridge = stubGlobal("desktopBridge", { downloadUpdate, installUpdate });
+    setup(offer, {});
+    await using screen = await render(<SidebarUpdatePill />);
+    await userEvent.click(screen.getByRole("button", { name: "Update 1.0.1 available" }));
+    await expect.element(page.getByRole("button", { name: "Download ZIP" })).toBeVisible();
+    expect(downloadUpdate).not.toHaveBeenCalled();
+    await userEvent.click(page.getByRole("button", { name: "Install on exit" }));
+    await expect.element(page.getByRole("button", { name: "Queued for exit" })).toBeDisabled();
+    expect(downloadUpdate).toHaveBeenCalledOnce();
+    expect(installUpdate).not.toHaveBeenCalled();
+  });
+
   it("checks this app too when it has no update on offer", async () => {
     const upToDate: DesktopUpdateState = {
       ...nightlyUpdate([]),

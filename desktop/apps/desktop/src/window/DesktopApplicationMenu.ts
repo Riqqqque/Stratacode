@@ -121,6 +121,44 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
     });
   } else if (updateState.status === "manual" && updateState.availableVersion) {
     const windows = (yield* DesktopEnvironment.DesktopEnvironment).platform === "win32";
+    if (windows && updateState.portableUpdate && updates.downloadPortable) {
+      const phase = updateState.portableUpdate;
+      if (phase === "downloading" || phase === "queued") {
+        yield* electronDialog.showMessageBox({
+          type: "info",
+          message:
+            phase === "queued"
+              ? m(msg("Quit Stratacode to finish the update, then reopen it."))
+              : m(msg("Downloading and verifying the update.")),
+          buttons: [m(msg("OK"))],
+        });
+        return;
+      }
+      const choice = yield* electronDialog.showMessageBox({
+        type: "info",
+        title: m(msg("Update available")),
+        message: m(msg`Stratacode ${{ version: updateState.availableVersion }} is available.`),
+        detail: m(
+          msg(
+            "Download now and install when you quit. Wait for your work to finish before quitting.",
+          ),
+        ),
+        buttons: [m(msg("Install on exit")), m(msg("Later"))],
+        defaultId: 0,
+        cancelId: 1,
+      });
+      if (choice.response === 0) {
+        const result = yield* updates.downloadPortable;
+        yield* electronDialog.showMessageBox({
+          type: result.completed ? "info" : "warning",
+          message: result.completed
+            ? m(msg("Quit Stratacode to finish the update, then reopen it."))
+            : (result.state.message ?? m(msg("Check update progress in Settings."))),
+          buttons: [m(msg("OK"))],
+        });
+      }
+      return;
+    }
     const { response } = yield* electronDialog.showMessageBox({
       type: "info",
       title: m(msg("Manual update required")),

@@ -2916,3 +2916,77 @@ code {
 .messages-timeline-scroll:focus-visible {
   outline: none;
 }
+
+/* Project headers and chat rows are siblings in the sortable navigation list. */
+[data-testid="sidebar-project-folder"] + [data-testid="sidebar-project-folder"],
+[data-thread-item] + [data-testid="sidebar-project-folder"],
+[data-sidebar-library]:not(:first-child) {
+  position: relative;
+  margin-block-start: 0.6875rem;
+}
+
+:is([data-thread-item], [data-testid="sidebar-project-folder"])
+  + [data-testid="sidebar-project-folder"]::before,
+[data-sidebar-library]:not(:first-child)::before {
+  content: "";
+  position: absolute;
+  inset-inline: var(--sidebar-row-content-inset);
+  inset-block-start: -0.375rem;
+  height: 1px;
+  background: color-mix(in srgb, var(--contrast-sidebar-foreground) 12%, transparent);
+  pointer-events: none;
+}
+
+[data-sidebar-branch] {
+  position: absolute;
+  pointer-events: none;
+  inset-inline-start: calc(var(--sidebar-row-content-inset) + 0.4375rem);
+  inset-block: -1px 0;
+  width: 0.75rem;
+  color: var(--contrast-sidebar-foreground);
+  opacity: 0.23;
+}
+
+[data-sidebar-branch]::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 0;
+  height: 50%;
+  border-inline-start: 1px solid;
+  border-block-end: 1px solid;
+  border-end-start-radius: 0.375rem;
+}
+
+[data-sidebar-branch]:not([data-last])::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  border-inline-start: 1px solid;
+}
+
+[data-sidebar-branch][data-active] {
+  color: var(--info-foreground);
+  opacity: 0.75;
+}
+
+.sidebar-working-ring {
+  display: inline-block;
+  width: 0.8125rem;
+  height: 0.8125rem;
+  color: var(--info-foreground);
+  border-radius: 50%;
+  border: 2px dotted;
+  border-inline-end-color: transparent;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar-working-ring {
+    animation: sidebar-working-spin 1.35s linear infinite;
+  }
+  @keyframes sidebar-working-spin {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+}

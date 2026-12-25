@@ -1,6 +1,12 @@
 import type { EnvironmentId } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { PlusIcon } from "lucide-react";
+import {
+  ArrowDownAZIcon,
+  ArrowDownWideNarrowIcon,
+  ChevronsDownUpIcon,
+  ChevronsUpDownIcon,
+  PlusIcon,
+} from "lucide-react";
 import { useState } from "react";
 
 import { useScratchProject } from "../../hooks/useScratchProject";
@@ -13,13 +19,53 @@ export function SidebarLibraryHeader(props: {
   onAdd: () => void;
   tooltip?: string;
   disabled?: boolean;
+  projects?:
+    | {
+        alphabetical: boolean;
+        toggleOrder: () => void;
+        expanded: boolean;
+        toggleAll: () => void;
+      }
+    | undefined;
 }) {
+  const gt = useGT();
+  const { projects } = props;
   return (
     <li
       data-thread-selection-safe
-      className="mt-4 flex h-7 list-none items-center justify-between ps-(--sidebar-row-content-inset) pe-1 first:mt-0"
+      data-sidebar-library=""
+      className="flex h-8 list-none items-center ps-(--sidebar-row-content-inset) pe-0.5"
     >
-      <h2 className="text-xs font-medium text-sidebar-muted-foreground">{props.title}</h2>
+      <h2 className="me-auto text-[0.675rem] font-semibold uppercase tracking-[0.11em] text-sidebar-muted-foreground">
+        {props.title}
+      </h2>
+      {projects ? (
+        <>
+          <SidebarHeaderIconButton
+            label={
+              projects.alphabetical ? gt`Restore project order` : gt`Sort projects alphabetically`
+            }
+            onClick={projects.toggleOrder}
+            aria-pressed={projects.alphabetical}
+          >
+            {projects.alphabetical ? (
+              <ArrowDownAZIcon aria-hidden />
+            ) : (
+              <ArrowDownWideNarrowIcon aria-hidden />
+            )}
+          </SidebarHeaderIconButton>
+          <SidebarHeaderIconButton
+            label={projects.expanded ? gt`Collapse all projects` : gt`Expand all projects`}
+            onClick={projects.toggleAll}
+          >
+            {projects.expanded ? (
+              <ChevronsDownUpIcon aria-hidden />
+            ) : (
+              <ChevronsUpDownIcon aria-hidden />
+            )}
+          </SidebarHeaderIconButton>
+        </>
+      ) : null}
       <SidebarHeaderIconButton
         label={props.action}
         tooltip={props.tooltip ?? props.action}
@@ -58,7 +104,7 @@ export function SidebarChatsHeader(props: {
   return (
     <SidebarLibraryHeader
       title={gt`Chats`}
-      action={gt`New chat`}
+      action={gt`New chat without a project`}
       tooltip={
         !target
           ? available.length > 1

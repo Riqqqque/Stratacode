@@ -40,7 +40,7 @@ export const downloadUpdate = DesktopIpc.makeIpcMethod({
   result: DesktopUpdateActionResultSchema,
   handler: Effect.fn("desktop.ipc.updates.download")(function* () {
     const updates = yield* DesktopUpdates.DesktopUpdates;
-    return yield* updates.download;
+    return yield* updates.downloadPortable ?? updates.download;
   }),
 });
 

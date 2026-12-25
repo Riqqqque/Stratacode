@@ -134,7 +134,11 @@ import { environmentIdsKey } from "~/state/environmentAtomList";
 import { environmentSessionStatesAtom } from "~/state/session";
 import { useCheckProviderUpdates } from "../ProviderUpdatesAction";
 import { canUpdateServer } from "../ServerUpdateAction";
-import { confirmAndInstallLocalUpdate, downloadLocalUpdate } from "../sidebar/SidebarUpdatePill";
+import {
+  confirmAndInstallLocalUpdate,
+  downloadLocalUpdate,
+  usePortableUpdate,
+} from "../sidebar/SidebarUpdatePill";
 import { useUpdateEverythingRun } from "../sidebar/updateEverythingRun";
 import { awaitsTrackSwitch, channelSwitchLabel } from "../sidebar/updateEverything.logic";
 import { isHostedByThisApp } from "../sidebar/useUpdateEverything";
@@ -199,6 +203,7 @@ function AboutVersionSection() {
   const updatesDenial = hasDesktopBridge
     ? managedUpdatesDenial(primaryPolicy, messages)
     : undefined;
+  const portable = usePortableUpdate(updatesDenial ? null : updateState);
   const nightlyDeniedBy =
     hasDesktopBridge && primaryPolicy?.limits?.updates?.allowNightly === false
       ? primaryPolicy.organization
@@ -226,7 +231,11 @@ function AboutVersionSection() {
 
   const handleButtonClick = async () => {
     const bridge = window.desktopBridge;
-    if (!bridge) return;
+    if (!bridge || updatesDenial) return;
+    if (portable) {
+      if (!updateRun && !isUpdateActionPending) await portable.start();
+      return;
+    }
 
     const action = updateState ? resolveDesktopUpdateButtonAction(updateState) : "none";
 
@@ -278,15 +287,17 @@ function AboutVersionSection() {
 
   const action = updateState ? resolveDesktopUpdateButtonAction(updateState) : "none";
   const disabledReason = getDesktopUpdateDisabledReason(updateState, updatesDenial, messages);
-  const buttonTooltip =
-    action === "none" && disabledReason !== null
+  const buttonTooltip = portable
+    ? portable.detail
+    : action === "none" && disabledReason !== null
       ? null
       : updateState
         ? getDesktopUpdateButtonTooltip(updateState, messages)
         : null;
-  const buttonDisabled =
-    action === "none"
-      ? !canCheckForUpdate(updateState)
+  const buttonDisabled = portable
+    ? !portable.canStart || updateRun !== null
+    : action === "none"
+      ? Boolean(updatesDenial) || !canCheckForUpdate(updateState)
       : isDesktopUpdateButtonDisabled(updateState);
 
   const actionLabel: Record<string, string> = { download: gt`Download`, install: gt`Install` };
@@ -297,26 +308,33 @@ function AboutVersionSection() {
     ...(appOffTrack ? {} : { "up-to-date": gt`Up to Date` }),
   };
   const buttonLabel =
-    actionLabel[action] ?? statusLabel[updateState?.status ?? ""] ?? gt`Check for Updates`;
+    portable?.label ??
+    actionLabel[action] ??
+    statusLabel[updateState?.status ?? ""] ??
+    gt`Check for Updates`;
   const description =
     updateState?.status === "manual" && updateState.availableVersion && !updatesDenial ? (
       <>
-        {gt`Update ${{ version: updateState.availableVersion }} available`}.{" "}
-        {messages(windows ? windowsUpdateGuidance : manualUpdateGuidance)}{" "}
-        <Button
-          size="xs"
-          variant="link"
-          onClick={() =>
-            void ensureLocalApi().shell.openExternal(
-              desktopDownloadPage(
-                updateState.channel,
-                windows ? (updateState.availableVersion ?? undefined) : undefined,
-              ),
-            )
-          }
-        >
-          {windows ? <T>Download ZIP</T> : <T>Open downloads</T>}
-        </Button>
+        <span role="status">
+          {portable?.title ?? gt`Update ${{ version: updateState.availableVersion }} available`}.{" "}
+          {portable?.detail ?? messages(windows ? windowsUpdateGuidance : manualUpdateGuidance)}
+        </span>{" "}
+        {!portable || portable.canStart ? (
+          <Button
+            size="xs"
+            variant="link"
+            onClick={() =>
+              void ensureLocalApi().shell.openExternal(
+                desktopDownloadPage(
+                  updateState.channel,
+                  windows || portable ? (updateState.availableVersion ?? undefined) : undefined,
+                ),
+              )
+            }
+          >
+            {windows || portable ? <T>Download ZIP</T> : <T>Open downloads</T>}
+          </Button>
+        ) : null}
       </>
     ) : updateState?.status === "error" && updateState.message && !updatesDenial ? (
       updateState.message

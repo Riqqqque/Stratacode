@@ -10,7 +10,7 @@ if (!kit || !work) throw Error("Pass the toolkit and a new empty staging path");
 const requireKit = NodeModule.createRequire(NodePath.resolve(kit, "package.json"));
 const asar = requireKit("@electron/asar");
 const { rcedit } = requireKit("rcedit");
-const version = process.env.APP_VERSION || "0.5.8";
+const version = process.env.APP_VERSION || "0.5.9";
 // The optional Cursor SDK is installed by its users, outside public distributions.
 const publicBuild = process.env.STRATACODE_PUBLIC_BUILD === "1";
 const includeRuntime = (file) => !publicBuild || !file.split(NodePath.sep).includes("@cursor");
@@ -40,6 +40,8 @@ copy(
   output,
   (f) => !["default_app.asar", "electron.exe"].includes(NodePath.basename(f)),
 );
+// Existing Windows shortcuts reference this standalone icon across upgrades.
+copy(icon, NodePath.join(output, "Stratacode-Contour-036.ico"));
 const exe = NodePath.join(output, "Stratacode.exe");
 NodeFS.copyFileSync(NodePath.join(electron, "electron.exe"), exe);
 await rcedit(exe, {

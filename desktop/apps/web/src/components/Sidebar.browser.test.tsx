@@ -61,7 +61,7 @@ import Sidebar from "./Sidebar";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
 import { SharedTooltipProvider } from "./ui/shared-tooltip";
-import { SidebarProvider } from "./ui/sidebar";
+import { Sidebar as Frame, SidebarProvider } from "./ui/sidebar";
 
 vi.mock(import("../state/olderSettledShelf"), async (original) => {
   const actual = await original();
@@ -116,6 +116,7 @@ describe("sidebar header new thread", () => {
   it.each([
     { mode: "normal", count: 2, shift: false, picker: true },
     { mode: "boring", count: 1, shift: false, picker: false },
+    { mode: "boring", count: 2, shift: true, picker: false },
   ] as const)("$mode sidebar, $count projects, shift=$shift: picker=$picker", async (scenario) => {
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
@@ -147,7 +148,7 @@ describe("sidebar header new thread", () => {
       </SidebarProvider>,
     );
 
-    await userEvent.click(screen.getByRole("button", { name: "New thread", exact: true }), {
+    await userEvent.click(screen.getByRole("button", { name: "New chat", exact: true }), {
       modifiers: scenario.shift ? ["Shift"] : [],
     });
 
@@ -1582,4 +1583,86 @@ describe("sidebar thread project name", () => {
       .element(screen.getByRole("button", { name: "Thread 0, storefront" }))
       .toBeInTheDocument();
   });
+});
+
+it("keeps C1 projects independent and restores every project with one click", async () => {
+  await using _viewport = await useDesktopViewport();
+  using stack = new DisposableStack();
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  stack.defer(() => style.remove());
+  const ui = useUiStateStore.getState();
+  stack.defer(() => useUiStateStore.setState(ui, true));
+  const settings = getClientSettings();
+  stack.defer(() => __setClientSettingsForTests(settings));
+  __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+  useUiStateStore.setState({
+    sidebarProjectScopeKeys: [],
+    sidebarExcludedEnvironmentIds: [],
+    projectExpandedById: {},
+  });
+  const projects = ["Video", "Charts", "Editor", "Workspace"].map(project);
+  const names = [
+    ["Replay timeline", "Clip export queue", "Audio sync", "Capture settings"],
+    ["Frame pacing", "Benchmark charts"],
+    ["Keyboard shortcuts", "Quick switcher"],
+    ["Project sidebar", "Android pairing", "Usage display"],
+  ];
+  const threads = projects.flatMap((p, i) =>
+    names[i]!.map((title, j) => ({ ...threadShell(p.id, i * 10 + j), title })),
+  );
+  vi.mocked(useProjects).mockReturnValue(projects);
+  vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+  vi.mocked(useEnvironmentIdentities).mockReturnValue([
+    { environmentId: projects[0]!.environmentId, label: "My PC" },
+  ]);
+  stack.defer(() => vi.mocked(useProjects).mockRestore());
+  stack.defer(() => vi.mocked(useQuietThreadShells).mockRestore());
+  stack.defer(() => vi.mocked(useEnvironmentIdentities).mockRestore());
+  const dark = document.documentElement.classList.contains("dark");
+  document.documentElement.classList.add("dark");
+  stack.defer(() => document.documentElement.classList.toggle("dark", dark));
+  await using screen = await render(
+    <SidebarProvider style={{ "--sidebar-width": "318px" } as React.CSSProperties}>
+      <Frame side="left" collapsible="offcanvas" data-app-sidebar="">
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </Frame>
+    </SidebarProvider>,
+  );
+  await document.fonts.ready;
+  const panel = screen.container.querySelector<HTMLElement>('[data-slot="sidebar-inner"]')!;
+  const open = () => panel.querySelectorAll('[data-project-folder][aria-expanded="true"]').length;
+  const branches = () => panel.querySelectorAll("[data-sidebar-branch]").length;
+  await expect.element(screen.getByText("Replay timeline").first()).toBeInTheDocument();
+  const newChat = screen.getByRole("button", { name: "New chat", exact: true });
+  const search = screen.getByRole("combobox", { name: "Search threads" });
+  await expect.element(newChat).toBeVisible();
+  await expect.element(search).toBeVisible();
+  expect(newChat.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+    search.element().getBoundingClientRect().top,
+  );
+  expect(open()).toBe(4);
+  await expect.poll(branches).toBe(11);
+  expect(panel.querySelectorAll("[data-sidebar-branch][data-last]")).toHaveLength(4);
+  expect(
+    panel.querySelector('[data-testid="sidebar-row-folder"]')?.getBoundingClientRect().height,
+  ).toBeCloseTo(26, 0);
+  await screen
+    .getByRole("button", { name: /^Video/ })
+    .first()
+    .click();
+  expect(open()).toBe(3);
+  await expect.poll(branches).toBe(7);
+  await screen.getByRole("button", { name: "Expand all projects" }).click();
+  expect(open()).toBe(4);
+  await screen.getByRole("button", { name: "Collapse all projects" }).click();
+  expect(open()).toBe(0);
+  await expect.poll(branches).toBe(0);
+  await screen.getByRole("button", { name: "Expand all projects" }).click();
+  expect(open()).toBe(4);
+  await expect.poll(branches).toBe(11);
+  await screen.getByRole("button", { name: "Sort projects alphabetically" }).click();
+  expect(panel.querySelector("[data-project-folder]")?.textContent).toContain("Charts");
+  await screen.getByRole("button", { name: "Restore project order" }).click();
 });

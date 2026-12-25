@@ -3,6 +3,8 @@ import type { DesktopUpdateState } from "@t3tools/contracts";
 import { desktopDownloadPage } from "@t3tools/shared/cliRelease";
 
 import {
+  canCheckForUpdate,
+  getPortableUpdateView,
   getDesktopUpdateButtonTooltip,
   getDesktopUpdateActionError,
   getDesktopUpdateReleaseUrl,
@@ -30,6 +32,39 @@ const baseState: DesktopUpdateState = {
 };
 
 describe("desktop update button state", () => {
+  it("only offers install on exit when a portable build advertises it", () => {
+    const offer = {
+      ...baseState,
+      status: "manual",
+      enabled: false,
+      availableVersion: "1.2.0",
+    } as const;
+    expect(getPortableUpdateView(offer)).toBeNull();
+    expect(
+      getPortableUpdateView({ ...offer, channel: "nightly", portableUpdate: "ready" }),
+    ).toBeNull();
+    const ready = { ...offer, portableUpdate: "ready" } as const;
+    expect(getPortableUpdateView(ready)?.canStart).toBe(true);
+    expect(resolveDesktopUpdateButtonAction(ready)).toBe("none");
+    const failed = {
+      ...offer,
+      portableUpdate: "failed",
+      message: "The ZIP checksum changed.",
+    } as const;
+    expect(getPortableUpdateView(failed)).toMatchObject({ canStart: true, detail: failed.message });
+    const transfer = { ...offer, portableUpdate: "downloading", downloadPercent: 52.3 } as const;
+    expect(getPortableUpdateView(transfer)?.label).toContain("52%");
+    expect(getPortableUpdateView({ ...transfer, downloadPercent: 100 })?.label).toContain(
+      "Verifying",
+    );
+    const queued = { ...offer, portableUpdate: "queued" } as const;
+    for (const state of [transfer, queued]) {
+      expect(canCheckForUpdate(state)).toBe(false);
+      expect(getPortableUpdateView(state)?.canStart).toBe(false);
+      expect(resolveDesktopUpdateButtonAction(state)).toBe("none");
+    }
+  });
+
   it("links to the exact stable Windows archive or the Stratacode releases page", () => {
     const releases = "https://github.com/Riqqqque/Stratacode/releases";
     expect(desktopDownloadPage("latest", "0.5.8")).toBe(

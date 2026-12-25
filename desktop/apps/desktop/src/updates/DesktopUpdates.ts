@@ -51,6 +51,7 @@ import {
 import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import { checkWindowsRelease } from "./windowsRelease.ts";
+import { stageWindowsRelease, type WindowsAsset } from "./WindowsDownload.ts";
 import {
   createInitialDesktopUpdateState,
   reduceDesktopUpdateStateOnCheckFailure,
@@ -242,6 +243,7 @@ export class DesktopUpdates extends Context.Service<
       options?: { readonly allowDowngrade?: boolean },
     ) => Effect.Effect<DesktopUpdateCheckResult>;
     readonly download: Effect.Effect<DesktopUpdateActionResult>;
+    readonly downloadPortable?: Effect.Effect<DesktopUpdateActionResult>;
     readonly install: Effect.Effect<DesktopUpdateActionResult>;
     readonly installPrepared: (
       expectedVersion: string,
@@ -435,6 +437,7 @@ export const make = Effect.gen(function* () {
     ReadonlyArray<DesktopBackendPool.DesktopBackendInstance>
   >([]);
   const finishedUpdateActions = yield* PubSub.unbounded<UpdateAction>();
+  const portableAsset = yield* Ref.make<WindowsAsset | undefined>(undefined);
   const updaterConfiguredRef = yield* Ref.make(false);
   const lastCheckFailedRef = yield* Ref.make(false);
   const lastLoggedDownloadMilestoneRef = yield* Ref.make(-1);
@@ -681,7 +684,12 @@ export const make = Effect.gen(function* () {
 
     const state = yield* Ref.get(updateStateRef);
     // A configured updater is disabled only by a channel the managed policy blocks.
-    if (state.status === "disabled") return false;
+    if (
+      state.status === "disabled" ||
+      state.portableUpdate === "queued" ||
+      state.portableUpdate === "downloading"
+    )
+      return false;
     if (state.status === "downloading") {
       yield* logUpdaterInfo("skipping update check while update is active", {
         reason,
@@ -715,13 +723,17 @@ export const make = Effect.gen(function* () {
           yield* logUpdaterWarning(release.error);
         } else {
           yield* Ref.set(lastCheckFailedRef, false);
+          const offer = yield* offerable(release.version, state);
+          yield* Ref.set(portableAsset, offer ? release.asset : undefined);
+          const { portableUpdate: _previous, ...base } = state;
           yield* setState(
-            (yield* offerable(release.version, state))
+            offer
               ? {
-                  ...reduceDesktopUpdateStateOnUpdateAvailable(state, release.version, checkedAt),
+                  ...reduceDesktopUpdateStateOnUpdateAvailable(base, release.version, checkedAt),
                   status: "manual",
+                  ...(release.asset ? { portableUpdate: "ready" as const } : {}),
                 }
-              : yield* noOfferState(state, checkedAt),
+              : yield* noOfferState(base, checkedAt),
           );
         }
         return true;
@@ -759,6 +771,54 @@ export const make = Effect.gen(function* () {
           Effect.onInterrupt(() => setState(state)),
           Effect.ensuring(finishUpdateAction("check")),
         );
+  });
+
+  // Unlike electron-updater, a portable download is explicitly requested on this
+  // machine and never calls quitAndInstall. Keep it out of remote update actions.
+  const downloadPortable = Effect.gen(function* () {
+    const state = yield* Ref.get(updateStateRef);
+    const asset = yield* Ref.get(portableAsset);
+    if (
+      !windowsRelease ||
+      state.status !== "manual" ||
+      (state.portableUpdate !== "ready" && state.portableUpdate !== "failed") ||
+      !asset ||
+      asset.version !== state.availableVersion ||
+      (yield* Ref.get(desktopState.quitting)) ||
+      !(yield* Ref.get(updaterConfiguredRef)) ||
+      !(yield* tryStartUpdateAction("download"))
+    )
+      return { accepted: false, completed: false, state };
+
+    return yield* Effect.gen(function* () {
+      const downloading: DesktopUpdateState = {
+        ...state,
+        portableUpdate: "downloading",
+        downloadPercent: 0,
+        message: null,
+      };
+      yield* setState(downloading);
+      const complete = yield* Effect.tryPromise({
+        try: (signal) =>
+          stageWindowsRelease(asset, signal, async (percent) => {
+            if (!signal.aborted)
+              await Effect.runPromise(setState({ ...downloading, downloadPercent: percent }));
+          }),
+        catch: () =>
+          "Could not download, verify or stage the update. Check your connection, disk space and write access, or use the ZIP.",
+      }).pipe(Effect.match({ onSuccess: () => null, onFailure: (message) => message }));
+      const next: DesktopUpdateState = {
+        ...state,
+        portableUpdate: complete === null ? "queued" : "failed",
+        downloadPercent: complete === null ? 100 : null,
+        message: complete,
+      };
+      yield* setState(next);
+      return { accepted: true, completed: complete === null, state: next };
+    }).pipe(
+      Effect.onInterrupt(() => setState(state)),
+      Effect.ensuring(finishUpdateAction("download")),
+    );
   });
 
   const failDownload = Effect.fn("desktop.updates.failDownload")(function* (message: string) {
@@ -1675,6 +1735,7 @@ export const make = Effect.gen(function* () {
       options?: { readonly minimumVersion?: string | undefined },
     ) {
       yield* Effect.annotateCurrentSpan({ channel: nextChannel });
+      if (windowsRelease && nextChannel === "latest") return yield* Ref.get(updateStateRef);
       if (Option.isSome(channelBlockedReason(nextChannel))) {
         return yield* new DesktopUpdateChannelManagedError({
           channel: nextChannel,
@@ -1754,6 +1815,7 @@ export const make = Effect.gen(function* () {
         state: yield* Ref.get(updateStateRef),
       };
     }),
+    ...(windowsRelease ? { downloadPortable } : {}),
     download: Effect.gen(function* () {
       const result = yield* downloadAvailableUpdate("explicit");
       return {

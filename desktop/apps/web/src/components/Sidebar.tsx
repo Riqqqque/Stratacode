@@ -41,7 +41,6 @@ import {
 import {
   deriveThreadListShelves,
   partitionThreadList,
-  PROJECT_FOLDER_PREVIEW_COUNT,
   resolveOlderSettledScopes,
   searchThreadList,
   THREAD_LIST_SETTLED_INITIAL_COUNT,
@@ -517,15 +516,6 @@ function resolveDraggedSettledOrder(
   ]).map(threadShellKey);
 }
 
-function routeThreadOnly(
-  threads: readonly EnvironmentThreadShell[],
-  routeThreadKey: string | null,
-): readonly EnvironmentThreadShell[] {
-  if (routeThreadKey === null) return EMPTY_THREADS;
-  const routeThread = threads.find((thread) => threadShellKey(thread) === routeThreadKey);
-  return routeThread === undefined ? EMPTY_THREADS : [routeThread];
-}
-
 // Separate hooks cache maps independently of later Sidebar hooks and preserve dnd-kit inputs.
 function useSidebarThreads(input: {
   readonly projectScopeKey: string | null;
@@ -580,7 +570,6 @@ function useSidebarThreads(input: {
   // Shared with the old per-project sidebar, so folders keep their open state.
   const projectExpandedById = useUiStateStore((store) => store.projectExpandedById);
   const setProjectExpanded = useUiStateStore((store) => store.setProjectExpanded);
-  const [showAllFolderKeys, setShowAllFolderKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [settledTail, setSettledTail] = useState({
     scopeKey: projectScopeKey,
     count: THREAD_LIST_SETTLED_INITIAL_COUNT,
@@ -646,35 +635,14 @@ function useSidebarThreads(input: {
     folderGroups === null
       ? null
       : groupSidebarThreadsByProject(folderGroups, activeThreads, keepEmpty).map((folder) => {
-          if (folder.group.isScratch) {
-            return {
-              ...folder,
-              collapsed: false,
-              hiddenThreads: EMPTY_THREADS,
-              canShowLess: false,
-            };
-          }
-          const collapsed = !resolveProjectExpanded(
-            projectExpandedById,
-            sidebarFolderExpansionKeys(folder.group),
-          );
-          const showAll = !collapsed && showAllFolderKeys.has(folder.group.projectKey);
-          // A closed folder previews nothing; either way the open thread stays listed.
-          const previewCount = collapsed ? 0 : PROJECT_FOLDER_PREVIEW_COUNT;
-          const tail = folder.threads.slice(previewCount);
-          const hidden = tail.filter((thread) => threadShellKey(thread) !== routeRowThreadKey);
-          const listsAll = showAll || hidden.length === 0;
+          const collapsed =
+            !folder.group.isScratch &&
+            !resolveProjectExpanded(projectExpandedById, sidebarFolderExpansionKeys(folder.group));
           return {
             group: folder.group,
             collapsed,
-            threads: listsAll
-              ? folder.threads
-              : [
-                  ...folder.threads.slice(0, previewCount),
-                  ...routeThreadOnly(tail, routeRowThreadKey),
-                ],
-            hiddenThreads: listsAll ? EMPTY_THREADS : hidden,
-            canShowLess: showAll && hidden.length > 0,
+            threads: collapsed ? EMPTY_THREADS : folder.threads,
+            hiddenThreads: collapsed ? folder.threads : EMPTY_THREADS,
           };
         });
   const orderedThreads = [
@@ -730,12 +698,15 @@ function useSidebarThreads(input: {
       const keys = sidebarFolderExpansionKeys(group);
       setProjectExpanded(keys, !resolveProjectExpanded(projectExpandedById, keys));
     },
-    toggleProjectFolderShowAll: (projectKey: string) =>
-      setShowAllFolderKeys((current) => {
-        const next = new Set(current);
-        if (!next.delete(projectKey)) next.add(projectKey);
-        return next;
-      }),
+    setAllProjectFoldersExpanded: (
+      groups: readonly SidebarProjectSnapshot[],
+      expanded: boolean,
+    ) => {
+      const keys = groups.flatMap((group) =>
+        group.isScratch ? [] : sidebarFolderExpansionKeys(group),
+      );
+      if (keys.length) setProjectExpanded(keys, expanded);
+    },
     renderedSettledThreads,
     visibleSnoozedThreads,
     visibleWorkingThreads,
@@ -1462,10 +1433,26 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
 
-  const folderGroups =
-    scopedProjectGroups.length > 0
-      ? scopedProjectGroups
-      : [...scopeGroups, ...projectGroups.filter((group) => group.archived)];
+  const [alphabeticalProjects, setAlphabeticalProjects] = useLocalStorage(
+    "stratacode:sidebar:alphabetical-projects",
+    false,
+    Schema.Boolean,
+  );
+  const allFolderGroups = [...scopeGroups, ...projectGroups.filter((group) => group.archived)];
+  const folderGroups = scopedProjectGroups.length ? scopedProjectGroups : allFolderGroups;
+  const sortedProjects = boringSidebarEnabled
+    ? folderGroups.filter((group) => !group.isScratch)
+    : [];
+  if (alphabeticalProjects) {
+    sortedProjects.sort(
+      (a, b) =>
+        Number(!!b.pinned) - Number(!!a.pinned) ||
+        a.displayName.localeCompare(b.displayName, undefined, {
+          numeric: true,
+          sensitivity: "base",
+        }),
+    );
+  }
   const {
     pinnedThreads,
     draggableThreadKeys,
@@ -1491,7 +1478,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     toggleWorkingShelf,
     projectFolders,
     toggleProjectFolder,
-    toggleProjectFolderShowAll,
+    setAllProjectFoldersExpanded,
     renderedSettledThreads,
     visibleSnoozedThreads,
     visibleWorkingThreads,
@@ -1514,10 +1501,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     departingThreadKey,
     // Keep keyboard navigation in the same order as the two sections.
     folderGroups: boringSidebarEnabled
-      ? [
-          ...folderGroups.filter((group) => !group.isScratch),
-          ...folderGroups.filter((group) => group.isScratch),
-        ]
+      ? [...sortedProjects, ...folderGroups.filter((group) => group.isScratch)]
       : null,
     keepEmptyFolders: (group) => !group.archived,
   });
@@ -2571,8 +2555,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     sidebarListItemsKey,
     projectFolders
       ?.map(
-        (folder) =>
-          `${folder.group.projectKey}:${folder.canShowLess}:${folder.threads.map(threadShellKey).join(",")}`,
+        (folder) => `${folder.group.projectKey}:${folder.threads.map(threadShellKey).join(",")}`,
       )
       .join("\n") ?? "",
     draftIds.join("\n"),
@@ -3668,6 +3651,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectGroups.length,
   );
   const handleNewThreadClick = (event?: ReactMouseEvent) => {
+    if (projects.length === 0) {
+      openCommandPalette({ open: "new-thread-in" });
+      return;
+    }
     const scopedProjectRef = resolveScopedNewThreadProjectRef({
       shiftKey: event?.shiftKey ?? false,
       scopedProjectGroups:
@@ -3754,8 +3741,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   onOpenAddProject={openAddProjectCommandPalette}
                 />
               }
-              onNewThread={handleNewThreadClick}
-              newThreadDisabled={projects.length === 0}
+              onNewThread={(event) => {
+                if (threadSearchQuery) clearThreadSearch();
+                setSearchFocused(false);
+                handleNewThreadClick(event);
+              }}
               newThreadShortcutLabel={newThreadShortcutLabel}
               newThreadInProjectShortcutLabel={newThreadInProjectShortcutLabel}
               showNewThreadInProjectHint={!canReuseCurrentProject}
@@ -3768,29 +3758,26 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               searchResultCount={searchResultKeys.length}
               activeSearchResultIndex={activeSearchResultIndex}
               onClearSearch={clearThreadSearch}
-            />
-            {!isSearchingThreads && !showRecentSearches && (
-              <>
-                <SidebarMenuButton
-                  onClick={() => {
-                    if (isMobile) setOpenMobile(false);
-                    void router.navigate({ to: "/settings/scheduled-tasks" });
-                  }}
-                >
-                  <CalendarClockIcon />
-                  <span>{gt`Scheduled tasks`}</span>
-                </SidebarMenuButton>
-                <SidebarMenuButton
-                  onClick={() => {
-                    if (isMobile) setOpenMobile(false);
-                    void router.navigate({ to: "/assistants" });
-                  }}
-                >
-                  <MessagesSquareIcon />
-                  <span>{gt`Assistants`}</span>
-                </SidebarMenuButton>
-              </>
-            )}
+            >
+              <SidebarMenuButton
+                onClick={() => {
+                  if (isMobile) setOpenMobile(false);
+                  void router.navigate({ to: "/settings/scheduled-tasks" });
+                }}
+              >
+                <CalendarClockIcon />
+                <span>{gt`Scheduled tasks`}</span>
+              </SidebarMenuButton>
+              <SidebarMenuButton
+                onClick={() => {
+                  if (isMobile) setOpenMobile(false);
+                  void router.navigate({ to: "/assistants" });
+                }}
+              >
+                <MessagesSquareIcon />
+                <span>{gt`Assistants`}</span>
+              </SidebarMenuButton>
+            </SidebarThreadHeader>
           </SidebarGroup>
         }
       >
@@ -4049,6 +4036,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       section: SidebarSection,
                       // A standalone chat has the same layout but no parent tree row.
                       folderRow?: string | null,
+                      lastInProject = false,
                     ) => {
                       const threadKey = scopedThreadKey(
                         scopeThreadRef(thread.environmentId, thread.id),
@@ -4078,7 +4066,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           thread={thread}
                           variant={rowVariant}
                           lastInGroup={
-                            outline?.collapsed === true || outline?.members.at(-1) === thread
+                            lastInProject ||
+                            outline?.collapsed === true ||
+                            outline?.members.at(-1) === thread
                           }
                           followsGroupDrag={outline !== undefined && outline === draggedOutline}
                           dragInGroup={
@@ -4275,6 +4265,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         continue;
                       }
                       if (projectFolders !== null && item.marker === "active-placeholder") {
+                        const allExpanded =
+                          scopedProjectGroups.length === 0 &&
+                          !projectFolders.some((folder) => folder.collapsed);
                         if (
                           scopedProjectGroups.length === 0 ||
                           projectFolders.some((folder) => !folder.group.isScratch)
@@ -4283,6 +4276,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             <SidebarLibraryHeader
                               key="projects-header"
                               title={gt`Projects`}
+                              projects={
+                                sortedProjects.length
+                                  ? {
+                                      alphabetical: alphabeticalProjects,
+                                      toggleOrder: () =>
+                                        setAlphabeticalProjects(!alphabeticalProjects),
+                                      expanded: allExpanded,
+                                      toggleAll: () => {
+                                        if (scopedProjectGroups.length) setProjectScopeKeys([]);
+                                        setAllProjectFoldersExpanded(allFolderGroups, !allExpanded);
+                                      },
+                                    }
+                                  : undefined
+                              }
                               action={gt`Add project`}
                               onAdd={openAddProjectCommandPalette}
                             />,
@@ -4291,14 +4298,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         for (const folder of projectFolders) {
                           if (folder.group.isScratch) continue;
                           const folderRow = sidebarFolderRowId(folder.group.projectKey);
-                          const showMore = !folder.collapsed && folder.hiddenThreads.length > 0;
                           items.push(
                             <SidebarProjectFolderHeader
                               key={`project-folder:${folder.group.projectKey}`}
                               group={folder.group}
                               collapsed={folder.collapsed}
+                              count={folder.threads.length + folder.hiddenThreads.length}
                               hiddenThreads={folder.hiddenThreads}
-                              onDragProject={manualProjectOrder ? setDraggedProjectKey : undefined}
+                              onDragProject={
+                                manualProjectOrder && !alphabeticalProjects
+                                  ? setDraggedProjectKey
+                                  : undefined
+                              }
                               draggedProject={draggedProject}
                               onDropProject={dropProject}
                               onToggle={toggleProjectFolder}
@@ -4308,38 +4319,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             />,
                           );
                           for (const thread of folder.threads) {
-                            items.push(renderThreadRow(thread, "active", folderRow));
-                          }
-                          if (showMore || folder.canShowLess) {
                             items.push(
-                              <li
-                                key={`project-folder-more:${folder.group.projectKey}`}
-                                className="list-none"
-                              >
-                                <button
-                                  type="button"
-                                  data-sidebar-row={`${folderRow}:more`}
-                                  data-sidebar-parent={folderRow}
-                                  onClick={() =>
-                                    toggleProjectFolderShowAll(folder.group.projectKey)
-                                  }
-                                  className={REVEAL_ROW_CLASS_NAME}
-                                >
-                                  <ChevronDownIcon
-                                    aria-hidden
-                                    className={cn("size-4 shrink-0", !showMore && "rotate-180")}
-                                  />
-                                  {showMore
-                                    ? gt`${plural(
-                                        { count: folder.hiddenThreads.length },
-                                        {
-                                          one: part`Show ${{ count: folder.hiddenThreads.length }} more`,
-                                          other: part`Show ${{ count: folder.hiddenThreads.length }} more`,
-                                        },
-                                      )}`
-                                    : gt`Show less`}
-                                </button>
-                              </li>,
+                              renderThreadRow(
+                                thread,
+                                "active",
+                                folderRow,
+                                thread === folder.threads.at(-1),
+                              ),
                             );
                           }
                         }

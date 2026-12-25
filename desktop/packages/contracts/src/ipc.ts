@@ -280,6 +280,8 @@ export interface DesktopRuntimeInfo {
 }
 
 export interface DesktopUpdateState {
+  /** Only a local action can stage portable Windows releases. */
+  portableUpdate?: "ready" | "downloading" | "queued" | "failed";
   /** In-app installation is enabled. Only status "disabled" rules out release checks too. */
   enabled: boolean;
   status: DesktopUpdateStatus;
@@ -328,6 +330,7 @@ export const DesktopUpdateReleaseNoteSchema = Schema.Struct({
 });
 
 export const DesktopUpdateStateSchema = Schema.Struct({
+  portableUpdate: Schema.optionalKey(Schema.Literals(["ready", "downloading", "queued", "failed"])),
   enabled: Schema.Boolean,
   status: DesktopUpdateStatusSchema,
   channel: DesktopUpdateChannelSchema,

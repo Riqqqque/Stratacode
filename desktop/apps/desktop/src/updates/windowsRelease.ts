@@ -20,13 +20,14 @@ const decodeRelease = Schema.decodeUnknownOption(
         name: Schema.String,
         state: Schema.String,
         size: Schema.Number,
+        digest: Schema.optionalKey(Schema.NullOr(Schema.String)),
         browser_download_url: Schema.String,
       }),
     ),
   }),
 );
 
-export function windowsReleaseVersion(value: unknown): string | undefined {
+export function windowsReleaseInfo(value: unknown) {
   const release = decodeRelease(value);
   if (Option.isNone(release)) return undefined;
   const { tag_name: tag, assets, draft, prerelease } = release.value;
@@ -36,15 +37,24 @@ export function windowsReleaseVersion(value: unknown): string | undefined {
   }
   // Derive the target from the published version. No feed-controlled URLs enter the shell.
   const target = desktopDownloadPage("latest", version);
-  return assets.some(
+  const zip = assets.find(
     (asset) =>
       asset.name === WINDOWS_RELEASE_ASSET &&
       asset.state === "uploaded" &&
       asset.size > 0 &&
       asset.browser_download_url === target,
-  )
-    ? version
-    : undefined;
+  );
+  if (!zip) return undefined;
+  const sha256 = /^sha256:([a-f0-9]{64})$/iu.exec(zip.digest ?? "")?.[1];
+  const asset =
+    sha256 && Number.isSafeInteger(zip.size) && zip.size <= 1024 ** 3
+      ? { version, size: zip.size, sha256: sha256.toLowerCase() }
+      : undefined;
+  return { version, asset };
+}
+
+export function windowsReleaseVersion(value: unknown): string | undefined {
+  return windowsReleaseInfo(value)?.version;
 }
 
 export const checkWindowsRelease = Effect.tryPromise({
@@ -80,12 +90,12 @@ export const checkWindowsRelease = Effect.tryPromise({
     } finally {
       await reader.cancel();
     }
-    const version = windowsReleaseVersion(JSON.parse(text + decoder.decode()));
-    return version === undefined
+    const release = windowsReleaseInfo(JSON.parse(text + decoder.decode()));
+    return release === undefined
       ? ({
           error: "The latest release has no verified Windows ZIP link. Check again later.",
         } as const)
-      : ({ version } as const);
+      : release;
   },
   catch: () =>
     "Could not reach GitHub to check for Stratacode updates. Check your connection and retry.",

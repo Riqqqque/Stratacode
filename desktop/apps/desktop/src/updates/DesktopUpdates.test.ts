@@ -11,8 +11,9 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { vi } from "vite-plus/test";
-import { windowsReleaseVersion } from "./windowsRelease.ts";
+import { expect, vi } from "vite-plus/test";
+import { windowsReleaseVersion, windowsReleaseInfo } from "./windowsRelease.ts";
+import * as WindowsDownload from "./WindowsDownload.ts";
 
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
@@ -70,6 +71,90 @@ describe("DesktopUpdates", () => {
       },
     ])
       assert.isUndefined(windowsReleaseVersion(invalid));
+  });
+
+  it.effect("stages a verified portable update only on a local request and keeps it queued", () => {
+    const harness = makeHarness({
+      platform: "win32",
+      appVersion: "1.2.3",
+      env: { T3CODE_DESKTOP_MOCK_UPDATES: "false" },
+    });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const sha256 = "a".repeat(64);
+        const request = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+          Response.json({
+            ...release,
+            assets: [{ ...release.assets[0], digest: "sha256:" + sha256 }],
+          }),
+        );
+        const stage = vi
+          .spyOn(WindowsDownload, "stageWindowsRelease")
+          .mockRejectedValueOnce(new Error("invalid file"))
+          .mockImplementationOnce(async (_asset, _signal, report) => {
+            await report(62);
+          });
+        try {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          const offer = (yield* updates.check("poll")).state;
+          assert.equal(offer.portableUpdate, "ready");
+          assert.isFalse((yield* updates.download).accepted);
+          assert.equal(stage.mock.calls.length, 0);
+          const failed = yield* updates.downloadPortable!;
+          assert.isFalse(failed.completed);
+          assert.equal(failed.state.portableUpdate, "failed");
+          const queued = yield* updates.downloadPortable!;
+          assert.isTrue(queued.completed);
+          assert.equal(queued.state.portableUpdate, "queued");
+          assert.equal(queued.state.downloadPercent, 100);
+          assert.deepEqual(stage.mock.calls[1]?.[0], { version: "1.2.4", sha256, size: 12000 });
+          assert.isFalse((yield* updates.downloadPortable!).accepted);
+          assert.isFalse((yield* updates.check("poll")).checked);
+          assert.equal(stage.mock.calls.length, 2);
+          assert.equal(harness.quitAndInstalls(), 0);
+        } finally {
+          request.mockRestore();
+          stage.mockRestore();
+        }
+      }),
+    ).pipe(Effect.provide(harness.layer));
+  });
+
+  it("refuses unexpected download destinations and mismatched bytes before staging", async () => {
+    const asset = { version: "1.2.4", size: 4, sha256: "a".repeat(64) };
+    const signal = new AbortController().signal;
+    const progress = vi.fn(async (_percent: number) => {});
+    const download = () => WindowsDownload.stageWindowsRelease(asset, signal, progress);
+    const request = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(null, { status: 302, headers: { location: "https://example.org/download" } }),
+      )
+      .mockResolvedValueOnce(new Response("longer than expected"))
+      .mockResolvedValueOnce(new Response("abcd"));
+    try {
+      await expect(download()).rejects.toThrow(/expected release archive/);
+      assert.equal(request.mock.calls.length, 1);
+      await expect(download()).rejects.toThrow(/advertised size/);
+      await expect(download()).rejects.toThrow(/release digest/);
+      assert.isFalse(progress.mock.calls.some((args) => Number(args[0]) === 100));
+    } finally {
+      request.mockRestore();
+    }
+  });
+
+  it("keeps a manual option for missing or malformed asset digests", () => {
+    for (const digest of [
+      null,
+      "md5:bad",
+      "sha256:" + "a".repeat(63),
+      "sha256:" + "g".repeat(64),
+    ]) {
+      assert.isUndefined(
+        windowsReleaseInfo({ ...release, assets: [{ ...release.assets[0], digest }] })?.asset,
+      );
+    }
   });
 
   it.effect("checks Stratacode releases on Windows without downloading or restarting", () => {

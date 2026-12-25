@@ -16,6 +16,7 @@ Download the Windows ZIP, extract the whole folder to a writable location and ru
 Choose **Start**. Adding folders from session history and reading provider usage are optional.
 
 - Use **Projects +** to open a local folder. Hover over its name to set the default orchestrator and master instruction. The default applies to new chats. An existing chat keeps its selected model.
+- Start with **New chat** at the top left. Search chats above the project list. Open several projects at once or use the double chevrons to expand and collapse them all.
 - Use **Chats +** to work without a project. The conversation shows which computer is running it.
 - Type `/polish` before or after a draft for a local English cleanup. Review and edit the result before sending.
 - Open **Agents** in the upper right to inspect the current conversation and its provider-reported subagents.
@@ -31,7 +32,11 @@ When another Codex client holds the conversation, Stratacode tries the original 
 
 ## Updates
 
-Windows checks for stable GitHub releases automatically. Use **Settings → About** to check manually. Once work has finished, quit from the tray, extract the new ZIP to a clean folder and open the new executable. Your profile stays on your computer. Update shortcuts and firewall rules if the executable moved.
+**Windows 0.5.9 and later** checks for stable releases automatically. In **Settings → About**, choose **Check for Updates**, then **Install on exit**. Keep the app open until the download is verified and marked **Queued for exit**. Finish your work, quit Stratacode (use the tray menu if **Keep running on close** is enabled), then give it a moment before reopening. Your profile stays on this PC. The previous installation stays in a neighboring `.stratacode-update-*\previous` folder.
+
+Use a dedicated, writable folder with a short path. Keep your projects outside the app folder. The Windows updater checks the release size and GitHub SHA-256 digest before unpacking. Windows builds are unsigned. The public package excludes the optional Cursor SDK.
+
+**Coming from 0.5.8 or earlier?** Download and extract the ZIP once. Also use this method if the in-app option is unavailable or your computer blocks the installer. Quit first and start the new copy from a clean folder. Update shortcuts and firewall rules if the executable moved.
 
 On Android, choose **Check for updates** from the app menu. Download the signed APK and let Android install it over your current release. Older personal debug builds use a different signing key and need a one-time uninstall and pairing.
 
@@ -73,12 +78,12 @@ Run the following PowerShell commands from the repository root. Choose a new out
 ```powershell
 $kit = Join-Path $PWD ".local/desktop-kit"
 $runtime = Join-Path $PWD ".local/openrouter-runtime"
-$out = Join-Path $PWD ".local/build-0.5.8"
+$out = Join-Path $PWD ".local/build-0.5.9"
 npm install --prefix $kit --save-exact "@electron/asar@4.2.0" rcedit@5.0.2
 npm install --prefix $runtime --ignore-scripts --save-exact "@earendil-works/pi-coding-agent@1.11.0"
 
 Set-Location desktop
-$env:APP_VERSION = "0.5.8"
+$env:APP_VERSION = "0.5.9"
 $env:STRATACODE_PUBLIC_BUILD = "1"
 $env:T3CODE_WEB_SOURCEMAP = "0"
 $env:PNPM_CONFIG_MANAGE_PACKAGE_MANAGER_VERSIONS = "false"

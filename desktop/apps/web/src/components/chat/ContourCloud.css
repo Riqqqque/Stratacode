@@ -13,7 +13,7 @@
   }
 }
 
-@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+@media (forced-colors: none) {
   .stratacode-contour {
     animation: contour-float 5.6s ease-in-out -1.4s infinite;
 
@@ -23,16 +23,15 @@
       animation: contour-ripple 3.6s ease-in-out -0.88s infinite;
     }
 
-    /* End the painted strokes after the intro. Only transform and opacity loop while idle. */
     .contour-sweep {
       stroke-dasharray: 16 84;
-      animation: contour-loop 5.6s linear -1s 3;
+      animation: contour-loop 5.6s linear -1s infinite;
     }
 
     .contour-pulses path {
       stroke-dasharray: 13 120;
       filter: drop-shadow(0 0 4px #4dffcb);
-      animation: contour-travel 3.6s cubic-bezier(0.4, 0, 0.38, 1) -0.88s 5;
+      animation: contour-travel 3.6s cubic-bezier(0.4, 0, 0.38, 1) -0.88s infinite;
     }
 
     .contour-pulses path:nth-child(2) {
@@ -42,6 +41,37 @@
     .contour-pulses path:nth-child(3) {
       animation-delay: -0.28s;
     }
+  }
+}
+
+/* Keep the mark stationary when Windows disables motion. Only the light changes. */
+@media (prefers-reduced-motion: reduce) and (forced-colors: none) {
+  .stratacode-contour {
+    animation: none;
+
+    .contour-rings {
+      animation: contour-breathe 4.8s ease-in-out infinite;
+    }
+
+    .contour-sweep {
+      animation-duration: 8s;
+      stroke: #d7fff9;
+    }
+
+    .contour-pulses path {
+      animation-duration: 4.8s;
+      filter: none;
+    }
+  }
+}
+
+@keyframes contour-breathe {
+  0%,
+  100% {
+    opacity: 0.58;
+  }
+  50% {
+    opacity: 1;
   }
 }
 

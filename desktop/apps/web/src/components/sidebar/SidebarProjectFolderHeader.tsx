@@ -40,14 +40,11 @@ export function sidebarFolderRowId(projectKey: string) {
   return `folder:${projectKey}`;
 }
 
-/**
- * A project folder in the boring sidebar. It reads like a shelf header: a trailing
- * count and chevron, with the count only while closed and a status dot whenever hidden
- * threads need you.
- */
+/** The header summarizes activity only while its chats are hidden. */
 export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHeader(props: {
   group: SidebarProjectSnapshot;
   collapsed: boolean;
+  count: number;
   hiddenThreads: readonly EnvironmentThreadShell[];
   onDragProject: ((key: string | null) => void) | undefined;
   draggedProject: SidebarProjectSnapshot | undefined;
@@ -88,11 +85,10 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         })),
       )
     : null;
-  const hasCount = collapsed && hiddenThreads.length > 0;
   return (
     <li
       data-testid="sidebar-project-folder"
-      className="group/project-folder relative mt-1 list-none rounded-(--control-radius) transition-colors hover:bg-sidebar-row-hover focus-within:bg-sidebar-row-hover first:mt-0"
+      className="group/project-folder relative flex list-none items-center rounded-md pe-1 transition-colors hover:bg-sidebar-row-hover focus-within:bg-sidebar-row-hover"
     >
       <button
         type="button"
@@ -136,8 +132,15 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             contextMenuSourceOf(event),
           );
         }}
-        className="flex h-8 w-full cursor-pointer [&[draggable=true]]:cursor-grab items-center gap-2.5 rounded-(--control-radius) px-(--sidebar-row-content-inset) text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70"
+        className="flex h-[1.875rem] min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md ps-(--sidebar-row-content-inset) pe-1 pointer-coarse:h-10 [&[draggable=true]]:cursor-grab text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70"
       >
+        <ChevronDownIcon
+          aria-hidden
+          className={cn(
+            "size-3.5 shrink-0 text-sidebar-muted-foreground transition-transform motion-reduce:transition-none",
+            collapsed && "-rotate-90 rtl:rotate-90",
+          )}
+        />
         <SharedTooltipTrigger
           render={
             <span
@@ -147,7 +150,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
                   setCutOffName(name.scrollWidth > name.clientWidth ? group.displayName : null),
                 );
               }}
-              className="min-w-0 flex-1 truncate text-sm font-medium text-sidebar-foreground/90"
+              className="min-w-0 truncate text-[0.83rem] font-semibold tracking-tight text-sidebar-foreground"
               dir={textDirection(group.displayName)}
             />
           }
@@ -157,6 +160,9 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         >
           {group.displayName}
         </SharedTooltipTrigger>
+        <span className="shrink-0 text-[0.675rem] tabular-nums text-sidebar-muted-foreground">
+          {props.count}
+        </span>
         {group.pinned ? (
           <PinIcon
             aria-label={gt`Pinned`}
@@ -165,40 +171,24 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           />
         ) : null}
         {dot ? (
-          <span className={cn("size-1.5 shrink-0 rounded-full", FOLDER_DOT_CLASS_NAME[dot])}>
+          <span
+            className={cn(
+              "shrink-0 rounded-full",
+              dot === "working" ? "sidebar-working-ring" : ["size-1.5", FOLDER_DOT_CLASS_NAME[dot]],
+            )}
+          >
             <span className="sr-only">{m(FOLDER_DOT_LABEL[dot])}</span>
           </span>
         ) : null}
-        {/* Reserve room for both actions only while they are visible. */}
-        <span
-          className={cn(
-            "flex min-w-0 shrink-0 justify-end group-hover/project-folder:min-w-13 group-focus-within/project-folder:min-w-13 pointer-coarse:min-w-13",
-            !hasCount &&
-              "-ml-2.5 group-hover/project-folder:ml-0 group-focus-within/project-folder:ml-0 pointer-coarse:ml-0",
-          )}
-        >
-          {hasCount ? (
-            <span className="text-xs tabular-nums text-sidebar-muted-foreground group-hover/project-folder:invisible group-focus-within/project-folder:invisible pointer-coarse:invisible">
-              {hiddenThreads.length}
-            </span>
-          ) : null}
-        </span>
-        <ChevronDownIcon
-          aria-hidden
-          className={cn(
-            "size-3 shrink-0 text-sidebar-muted-foreground transition-transform",
-            collapsed && "-rotate-90",
-          )}
-        />
       </button>
-      {/* Sits over the count, which hides on hover or focus, and left of the chevron. */}
-      <span className="absolute inset-y-0 right-6 flex items-center gap-1 opacity-0 transition-opacity group-focus-within/project-folder:opacity-100 group-hover/project-folder:opacity-100 pointer-coarse:opacity-100">
+      <span className="flex shrink-0 items-center gap-0.5">
         <SharedTooltipTrigger
           render={
             <Button
               data-sidebar-action-for={rowId}
               size="icon-xs"
               variant="ghost-muted"
+              className="pointer-events-none opacity-0 transition-opacity group-focus-within/project-folder:pointer-events-auto group-focus-within/project-folder:opacity-100 group-hover/project-folder:pointer-events-auto group-hover/project-folder:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100"
               aria-label={gt`Project settings for ${{ project: group.displayName }}`}
               onClick={() => props.onOpenSettings(group)}
             />
