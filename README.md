@@ -2,7 +2,7 @@
 <h1 align="center">Stratacode</h1>
 <p align="center">A local coding workspace for Windows with an Android companion.</p>
 <p align="center">
-  <a href="https://github.com/Riqqqque/Stratacode/releases/latest/download/Stratacode-Windows-x64.zip"><strong>Download Windows x64</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Riqqqque/Stratacode/releases/latest/download/Stratacode-Setup.exe"><strong>Install for Windows</strong></a> &nbsp; · &nbsp;
   <a href="https://github.com/Riqqqque/Stratacode/releases/latest/download/Stratacode-Android.apk"><strong>Download Android</strong></a> &nbsp; · &nbsp;
   <a href="https://github.com/Riqqqque/Stratacode/releases/latest">Release notes and checksums</a>
 </p>
@@ -11,7 +11,9 @@ Stratacode is an independent, unofficial fork based on [T3 Code 0.1.17](https://
 
 ## Getting started
 
-Download the Windows ZIP, extract the whole folder to a writable location and run **Stratacode.exe**. Windows may flag the unsigned executable as an unknown publisher. Check the release link and compare the SHA-256 checksum before opening it. Each person runs their own desktop and connects their own accounts. The public build excludes the optional Cursor SDK.
+Run **[Stratacode-Setup.exe](https://github.com/Riqqqque/Stratacode/releases/latest/download/Stratacode-Setup.exe)** on Windows x64. Setup installs for your account and adds Stratacode to the Start menu. You can also choose a desktop shortcut. Windows may show an unknown publisher warning because the installer is unsigned. Compare its SHA-256 with the release checksum before opening it.
+
+Each person runs their own desktop and connects their own accounts. The public build excludes the optional Cursor SDK.
 
 Choose **Start**. Adding folders from session history and reading provider usage are optional.
 
@@ -36,7 +38,7 @@ When another Codex client holds the conversation, Stratacode tries the original 
 
 Use a dedicated, writable folder with a short path. Keep your projects outside the app folder. The Windows updater checks the release size and GitHub SHA-256 digest before unpacking. Windows builds are unsigned. The public package excludes the optional Cursor SDK.
 
-**Coming from 0.5.8 or earlier?** Download and extract the ZIP once. Also use this method if the in-app option is unavailable or your computer blocks the installer. Quit first and start the new copy from a clean folder. Update shortcuts and firewall rules if the executable moved.
+**Coming from a portable copy?** Quit Stratacode, run Setup and open it from the Start menu. Your existing profile stays on this computer. Update any shortcuts or firewall rules that still point to the old executable. The Windows ZIP under release assets is used by the in-app updater. You don't need to extract it to install the app.
 
 On Android, choose **Check for updates** from the app menu. Download the signed APK and let Android install it over your current release. Older personal debug builds use a different signing key and need a one-time uninstall and pairing.
 
@@ -102,7 +104,12 @@ Push-Location apps/web
 & $vp build
 Pop-Location
 node scripts/stratacode-windows.mjs $kit $out
+Set-Location ..
+# Inno Setup 6. Install the compiler separately if needed.
+& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" "/DPackageDir=$out\Stratacode" windows\Stratacode.iss
 ```
+
+The installer is written to `.local/installer/Stratacode-Setup.exe`. Publish it alongside the matching `Stratacode-Windows-x64.zip` for existing clients and include both files in the release checksums.
 
 For a custom installation, pass the upstream resources directory as a third argument. Keep the complete Stratacode directory together when moving the executable. This workspace focuses on desktop development and omits unrelated upstream apps, deployment services and private configuration.
 
