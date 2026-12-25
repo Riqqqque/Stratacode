@@ -5,6 +5,7 @@ import {
   isOrchestrationV2WorkActive,
   latestProviderTurnForAttempt,
   MessageId,
+  OPENROUTER_CHAT_PREFIX,
   type OrchestrationV2Run,
   type RunId,
   type ThreadId,
@@ -42,6 +43,15 @@ const CONTINUE_PROMPT =
 const MAX_CONTINUATION_CHAIN = 3;
 const CONTINUATION_LOOP_WINDOW_MS = 5 * 60 * 1_000;
 
+// A restart continuation is a fresh generation. The previous paid request may still
+// be running remotely, even when we lost the process before recording its first turn.
+export function requiresManualRestart(run: OrchestrationV2Run) {
+  return (
+    run.providerInstanceId.startsWith(OPENROUTER_CHAT_PREFIX) ||
+    run.modelSelection.instanceId.startsWith(OPENROUTER_CHAT_PREFIX)
+  );
+}
+
 function restartContinuationBlockReason(
   projection: Pick<
     ProjectionRuntimeRecoveryState,
@@ -52,6 +62,7 @@ function restartContinuationBlockReason(
   settled: boolean,
 ) {
   const { thread } = projection;
+  if (requiresManualRestart(source)) return "manual-paid-resume";
   if (thread.archivedAt !== null) return "archived";
   if (thread.deletedAt !== null) return "deleted";
   if (thread.settledOverride === "settled") return "settled";

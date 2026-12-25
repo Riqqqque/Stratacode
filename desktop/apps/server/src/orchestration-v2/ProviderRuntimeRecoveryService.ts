@@ -26,6 +26,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
+  requiresManualRestart,
   restartContinuationBlocked,
   restartContinuationRun,
   restartStopRequested,
@@ -836,7 +837,9 @@ export const make = Effect.gen(function* () {
             completedAt: now,
             updatedAt: now,
             type: "system_notice",
-            message: detail,
+            message: requiresManualRestart(run)
+              ? `${detail} Stratacode won't automatically resend this OpenRouter turn. Check the workspace and OpenRouter activity before continuing to avoid duplicate work or charges.`
+              : `${detail} Check the latest changes and any running commands before repeating an action.`,
           },
         });
       }

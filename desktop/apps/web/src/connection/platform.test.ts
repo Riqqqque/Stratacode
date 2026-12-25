@@ -22,6 +22,7 @@ import {
   prepareDesktopSshEnvironment,
   provisionDesktopSshEnvironment,
   secondaryRegistrationsToRetainAfterTopologyRead,
+  watchNetworkStatus,
 } from "./platform.ts";
 import { APP_VERSION } from "../branding.ts";
 
@@ -52,6 +53,44 @@ function pendingSetup() {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe("network recovery", () => {
+  it.each(["pageshow", "focus", "visibilitychange", "resume", "online"])(
+    "rechecks a missed transition on %s and stops listening on disposal",
+    (event) => {
+      const network = { onLine: false };
+      const page = Object.assign(new EventTarget(), { visibilityState: "hidden" });
+      const host = new EventTarget();
+      const bridge = {
+        onSystemResume(listener: () => void) {
+          host.addEventListener("resume", listener);
+          return () => host.removeEventListener("resume", listener);
+        },
+      };
+      vi.stubGlobal("navigator", network);
+      vi.stubGlobal("document", page);
+      vi.stubGlobal("window", Object.assign(host, { desktopBridge: bridge }));
+      const updates: string[] = [];
+      const dispose = watchNetworkStatus((status) => updates.push(status));
+      expect(updates).toEqual(["offline"]);
+      network.onLine = true;
+      page.dispatchEvent(new Event("visibilitychange"));
+      expect(updates).toEqual(["offline"]);
+      page.visibilityState = "visible";
+      const resume = () =>
+        (event === "visibilitychange" ? page : host).dispatchEvent(new Event(event));
+      resume();
+      expect(updates).toEqual(["offline", "online"]);
+      host.dispatchEvent(new Event("online"));
+      network.onLine = false;
+      host.dispatchEvent(new Event("offline"));
+      dispose();
+      network.onLine = true;
+      resume();
+      expect(updates).toEqual(["offline", "online", "offline"]);
+    },
+  );
 });
 
 function makeBridge(

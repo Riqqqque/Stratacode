@@ -14,6 +14,7 @@ import { vi } from "vite-plus/test";
 
 vi.mock("electron", async (importOriginal) => ({
   ...(await importOriginal<typeof import("electron")>()),
+  dialog: { showMessageBox: vi.fn() },
   session: {
     fromPartition: vi.fn(() => ({
       getUserAgent: vi.fn(() => "Mozilla/5.0 Electron/41.5.0 t3code/1.2.3"),
@@ -213,14 +214,14 @@ const layerElectronTheme = Layer.succeed(ElectronTheme.ElectronTheme, {
   onUpdated: () => Effect.void,
 } satisfies ElectronTheme.ElectronTheme["Service"]);
 
-const layerDesktopEnvironmentFor = (platform: NodeJS.Platform) =>
+const layerDesktopEnvironmentFor = (platform: NodeJS.Platform, production = false) =>
   DesktopEnvironment.layer({ ...environmentInput, platform }).pipe(
     Layer.provide(
       Layer.mergeAll(
         NodeServices.layer,
         DesktopConfig.layerTest({
           T3CODE_PORT: "3773",
-          VITE_DEV_SERVER_URL: "http://127.0.0.1:5733",
+          ...(production ? {} : { VITE_DEV_SERVER_URL: "http://127.0.0.1:5733" }),
         }),
       ),
     ),
@@ -233,6 +234,7 @@ const desktopWindowBoundsEquivalence = Schema.toEquivalence(
 );
 
 function layerTest(input: {
+  readonly production?: boolean;
   readonly window: Electron.BrowserWindow;
   readonly createCount: Ref.Ref<number>;
   readonly mainWindow: Ref.Ref<Option.Option<Electron.BrowserWindow>>;
@@ -339,9 +341,11 @@ function layerTest(input: {
           recordMetrics: () => Effect.void,
           shutdown: Effect.void,
         }),
-        input.platform === undefined
-          ? layerDesktopEnvironment
-          : layerDesktopEnvironmentFor(input.platform),
+        input.production
+          ? layerDesktopEnvironmentFor("win32", true)
+          : input.platform === undefined
+            ? layerDesktopEnvironment
+            : layerDesktopEnvironmentFor(input.platform),
         layerDesktopAppSettings,
         layerDesktopClientSettings,
         layerDesktopServerExposure,
@@ -775,6 +779,65 @@ describe("DesktopWindow", () => {
           Effect.ensuring(Effect.sync(() => getAllDisplays.mockReset())),
         );
       }),
+  );
+
+  it.effect("recovers packaged loads once and drops stale retries and hang responses", () =>
+    Effect.gen(function* () {
+      const fake = makeFakeBrowserWindow();
+      const layer = layerTest({
+        window: fake.window,
+        production: true,
+        createCount: yield* Ref.make(0),
+        mainWindow: yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none()),
+      });
+      yield* Effect.gen(function* () {
+        const desktop = yield* DesktopWindow.DesktopWindow;
+        yield* desktop.handleBackendReady(new URL("http://127.0.0.1:3773"));
+        const failed = fake.webContentsListeners.get("did-fail-load")!;
+        const gone = fake.webContentsListeners.get("render-process-gone")!;
+        const url = fake.loadURL.mock.calls[0]![0];
+        assert.equal(url, "t3code://app/");
+        vi.mocked(fake.window.webContents.getURL).mockReturnValue(url);
+        failed({}, -102, "", "https://example.org/", true);
+        failed({}, -102, "", url, false);
+        failed({}, -3, "", url, true);
+        failed({}, -202, "", url, true);
+        yield* TestClock.adjust(1000);
+        assert.equal(fake.loadURL.mock.calls.length, 1);
+        failed({}, -102, "", url, true);
+        failed({}, -102, "", url, true);
+        yield* TestClock.adjust(499);
+        assert.equal(fake.loadURL.mock.calls.length, 1);
+        yield* TestClock.adjust(1);
+        assert.equal(fake.loadURL.mock.calls.length, 2);
+        gone({}, { reason: "crashed", exitCode: 1 });
+        gone({}, { reason: "killed", exitCode: 1 });
+        yield* TestClock.adjust(500);
+        assert.equal(fake.loadURL.mock.calls.length, 3);
+        gone({}, { reason: "oom", exitCode: 1 });
+        fake.webContentsListeners.get("did-finish-load")!();
+        yield* TestClock.adjust(2000);
+        assert.equal(fake.loadURL.mock.calls.length, 3);
+        const prompt = vi.mocked(Electron.dialog.showMessageBox);
+        prompt.mockResolvedValue({ response: 1, checkboxChecked: false });
+        fake.windowListeners.get("unresponsive")!();
+        fake.windowListeners.get("unresponsive")!();
+        fake.windowListeners.get("responsive")!();
+        yield* Effect.promise(async () => {
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+        assert.equal(prompt.mock.calls.length, 1);
+        assert.equal(fake.loadURL.mock.calls.length, 3);
+        fake.windowListeners.get("unresponsive")!();
+        yield* Effect.promise(() => Promise.resolve());
+        assert.equal(fake.loadURL.mock.calls.length, 4);
+        failed({}, -102, "", url, true);
+        fake.windowListeners.get("closed")!();
+        yield* TestClock.adjust(30000);
+        assert.equal(fake.loadURL.mock.calls.length, 4);
+      }).pipe(Effect.provide(layer));
+    }),
   );
 
   it.effect(

@@ -9,6 +9,8 @@ import android.graphics.Bitmap;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
@@ -38,6 +40,10 @@ public final class MainActivity extends ComponentActivity {
     private TextView header, error;
     private ProgressBar loading;
     private WebView web;
+    private final Handler recovery = new Handler(Looper.getMainLooper());
+    private int attempts;
+    private boolean reconnecting, stopped;
+    private final Runnable markStable = () -> attempts = 0;
     private volatile PairingTarget active;
     private PairingTarget awaitingPermission;
     private final ActivityResultLauncher<String> localAccess =
@@ -102,7 +108,7 @@ public final class MainActivity extends ComponentActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
                 if (web != null && web.canGoBack()) web.goBack();
-                else if (web != null) showSetup(0);
+                else if (web != null || reconnecting) showSetup(0);
                 else finish();
             }
         });
@@ -143,6 +149,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void connect(PairingTarget target) {
+        attempts = 0;
         if (android.os.Build.VERSION.SDK_INT >= 37 && target.isLocal() &&
                 checkSelfPermission(android.Manifest.permission.ACCESS_LOCAL_NETWORK)
                         != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -182,7 +189,7 @@ public final class MainActivity extends ComponentActivity {
         PopupMenu popup = new PopupMenu(this, anchor);
         if (web != null) {
             popup.getMenu().add(R.string.reload).setOnMenuItemClickListener(item -> {
-                web.reload();
+                if (web != null) web.reload();
                 return true;
             });
             popup.getMenu().add(R.string.pair_another).setOnMenuItemClickListener(item -> {
@@ -264,7 +271,7 @@ public final class MainActivity extends ComponentActivity {
 
     @SuppressLint("SetJavaScriptEnabled") // Stratacode is a web client. No JavaScript bridge is installed.
     private void open(PairingTarget target) {
-        if (clearing) return;
+        if (clearing || isFinishing() || isDestroyed()) return;
         disposeBrowser();
         active = PairingTarget.parse(target.origin);
         prefs.edit().putString("origin", active.origin).apply();
@@ -291,6 +298,24 @@ public final class MainActivity extends ComponentActivity {
         view.loadUrl(target.launchUrl());
     }
 
+    private void reconnect(int problem) {
+        if (attempts >= 3 || stopped || clearing || isFinishing() || isDestroyed()) {
+            showSetup(problem);
+            return;
+        }
+        // Only reopen the origin. Never reload a pairing URL or resubmit a form.
+        PairingTarget target = active;
+        disposeBrowser();
+        reconnecting = true;
+        int delay = 1000 << attempts++;
+        header.setText(getString(R.string.reconnecting, attempts));
+        loading.setVisibility(View.VISIBLE);
+        loading.setProgress(0);
+        recovery.postDelayed(() -> {
+            if (reconnecting && !stopped && !isFinishing() && !isDestroyed()) open(target);
+        }, delay);
+    }
+
     private void external(Uri url) {
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE));
@@ -300,6 +325,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private final class Client extends WebViewClient {
+        private int problem;
         @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest request) {
             Uri uri = request.getUrl();
             PairingTarget target = active;
@@ -328,6 +354,7 @@ public final class MainActivity extends ComponentActivity {
 
         @Override public void onPageStarted(WebView v, String url, Bitmap icon) {
             if (v != web) return;
+            recovery.removeCallbacks(markStable);
             if (!active.owns(url)) {
                 v.stopLoading();
                 fail(v, R.string.blocked);
@@ -337,18 +364,36 @@ public final class MainActivity extends ComponentActivity {
         }
 
         @Override public void onPageFinished(WebView v, String url) {
-            if (v != web) return;
+            if (v != web || problem != 0) return;
+            if (active.owns(url) && attempts > 0) recovery.postDelayed(markStable, 30_000);
             loading.setVisibility(View.GONE);
             if (active.owns(url) && "/".equals(Uri.parse(url).getPath())) v.clearHistory();
             CookieManager.getInstance().flush();
         }
 
         @Override public void onReceivedError(WebView v, WebResourceRequest request, WebResourceError error) {
-            if (request.isForMainFrame()) fail(v, R.string.offline_hint);
+            if (!request.isForMainFrame()) return;
+            int code = error.getErrorCode();
+            if (code == ERROR_CONNECT || code == ERROR_HOST_LOOKUP || code == ERROR_TIMEOUT || code == ERROR_IO)
+                transientFailure(v, request);
+            else fail(v, code == ERROR_FAILED_SSL_HANDSHAKE ? R.string.tls_error : R.string.offline_hint);
         }
 
         @Override public void onReceivedHttpError(WebView v, WebResourceRequest request, WebResourceResponse response) {
-            if (request.isForMainFrame()) fail(v, R.string.offline_hint);
+            if (!request.isForMainFrame()) return;
+            int status = response.getStatusCode();
+            if (status == 502 || status == 503 || status == 504) transientFailure(v, request);
+            else fail(v, R.string.offline_hint);
+        }
+
+        private void transientFailure(WebView v, WebResourceRequest request) {
+            if (v != web || problem != 0) return;
+            if (!"GET".equals(request.getMethod()) || !active.launchUrl().equals(request.getUrl().toString())) {
+                fail(v, R.string.offline_hint);
+                return;
+            }
+            problem = R.string.reconnecting;
+            browser.post(() -> { if (v == web && problem == R.string.reconnecting) reconnect(R.string.offline_hint); });
         }
 
         @Override public void onReceivedSslError(WebView v, SslErrorHandler handler, SslError error) {
@@ -358,11 +403,17 @@ public final class MainActivity extends ComponentActivity {
         }
 
         @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail detail) {
-            if (v == web) showSetup(R.string.offline_hint);
+            if (v == web) {
+                pendingFiles = null;
+                if (problem == 0 || problem == R.string.reconnecting) reconnect(R.string.renderer_error);
+                else showSetup(problem);
+            }
             return true;
         }
 
-        private void fail(WebView v, int problem) {
+        private void fail(WebView v, int message) {
+            if (v != web || problem == R.string.tls_error) return;
+            problem = message;
             browser.post(() -> { if (v == web) showSetup(problem); });
         }
     }
@@ -396,6 +447,8 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void disposeBrowser() {
+        recovery.removeCallbacksAndMessages(null);
+        reconnecting = false;
         finishFiles(null);
         if (web == null) return;
         WebView old = web;
@@ -412,7 +465,14 @@ public final class MainActivity extends ComponentActivity {
 
     @Override protected void onResume() {
         super.onResume();
+        stopped = false;
         if (web != null) web.onResume();
+    }
+
+    @Override protected void onStop() {
+        stopped = true;
+        if (reconnecting) showSetup(R.string.offline_hint);
+        super.onStop();
     }
 
     @Override protected void onDestroy() {

@@ -25,6 +25,7 @@ import {
 import { getProviderModelCapabilities } from "../providerModels";
 import {
   translatableError,
+  isTransportConnectionErrorMessage,
   sanitizeThreadErrorMessage,
   thrownErrorMessage,
 } from "@t3tools/client-runtime/errors";
@@ -1385,6 +1386,26 @@ export function releaseChatTimelineAnchor<T extends { readonly messageId: Messag
 // to ChatComposer, which can call them after an await. They live outside the
 // component so each closure keeps only its inputs, not a whole render scope
 // (see useStableCallback), while still acting on the render that made them.
+
+// Generic transport notifications are suppressed by the thread banner. A lost
+// acknowledgement needs its own warning, since the host can still be working.
+export function sendConnectionNotice(
+  error: unknown,
+  dispatched: boolean,
+  interrupted: boolean,
+  resolve: MessageResolver = mSource,
+): string | null {
+  if (interrupted ? !dispatched : !isTransportConnectionErrorMessage(thrownErrorMessage(error))) {
+    return null;
+  }
+  return dispatched
+    ? resolve(
+        msg(
+          "Delivery unconfirmed. Check the chat after reconnecting before sending again. The task may already be running.",
+        ),
+      )
+    : resolve(msg("Connection lost before sending. Reconnect and try again."));
+}
 
 /** Records a thread error in local state, keyed by the route the making render saw. */
 export function makeThreadErrorSetter(input: {

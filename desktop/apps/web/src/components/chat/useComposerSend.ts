@@ -24,6 +24,7 @@ import {
   snapshotComposerSend,
   withMessageContext,
   makeThreadErrorSetter,
+  sendConnectionNotice,
 } from "../ChatView.logic";
 import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
 import { isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
@@ -1686,6 +1687,7 @@ export function useComposerSend(input: ComposerSendInput) {
 
     let backgroundDraftOpened = false;
     let turnStartSucceeded = false;
+    let dispatched = false;
     if (failure === null && turnAttachmentsResult._tag === "Success") {
       const sendGroup = draftSendGroup(draftThread?.group, environmentId);
       const bootstrap =
@@ -1742,6 +1744,7 @@ export function useComposerSend(input: ComposerSendInput) {
         baseBranchForWorktree === undefined && !sendQueuesBehindSetup && isCurrentRouteThread()
           ? beginWorktreeSetup({ environmentId, threadId: threadIdForSend }, true)
           : undefined;
+      dispatched = true;
       const launch = startThreadTurn({
         environmentId,
         input: {
@@ -1852,8 +1855,10 @@ export function useComposerSend(input: ComposerSendInput) {
     }
 
     if (failure !== null) {
+      const interrupted = isAtomCommandInterrupted(failure);
+      const failureError = squashAtomCommandFailure(failure);
+      const notice = sendConnectionNotice(failureError, dispatched, interrupted, m);
       if (isLocalDraftThread && draftId && draftThread) {
-        const failureError = squashAtomCommandFailure(failure);
         restoreFailedDraftThread(
           draftId,
           draftThread,
@@ -1930,12 +1935,17 @@ export function useComposerSend(input: ComposerSendInput) {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: isAtomCommandInterrupted(failure)
-              ? m(msg("Message may not have been sent"))
-              : m(msg("Message not sent")),
-            description: hasText
-              ? m(msg("Your new draft was kept. Copy the failed message to send it again."))
-              : m(msg("Your new draft was kept.")),
+            title:
+              notice && dispatched
+                ? m(msg("Delivery unconfirmed"))
+                : interrupted
+                  ? m(msg("Message may not have been sent"))
+                  : m(msg("Message not sent")),
+            description:
+              notice ??
+              (hasText
+                ? m(msg("Your new draft was kept. Copy the failed message to send it again."))
+                : m(msg("Your new draft was kept."))),
             // The toast holds the only trace of the failed message, so it stays until dismissed.
             timeout: 0,
             data: { hideCopyButton: true },
@@ -1995,12 +2005,10 @@ export function useComposerSend(input: ComposerSendInput) {
           });
         }
       }
-      if (!isAtomCommandInterrupted(failure)) {
-        const error = squashAtomCommandFailure(failure);
-        setThreadError(
-          threadIdForSend,
-          thrownErrorMessage(error, m) ?? m(msg("Failed to send message.")),
-        );
+      if (!interrupted || notice) {
+        const detail =
+          notice ?? thrownErrorMessage(failureError, m) ?? m(msg("Failed to send message."));
+        setThreadError(threadIdForSend, detail);
         if (
           draftId &&
           (backgroundDraftOpened || currentRouteThreadKeyRef.current !== routeThreadKey)
@@ -2009,10 +2017,12 @@ export function useComposerSend(input: ComposerSendInput) {
             stackedThreadToast({
               type: "error",
               title:
-                submissionIntent === "background"
-                  ? m(msg("Background task failed"))
-                  : m(msg("Could not start thread")),
-              description: thrownErrorMessage(error, m) ?? m(msg("Failed to send message.")),
+                notice && dispatched
+                  ? m(msg("Delivery unconfirmed"))
+                  : submissionIntent === "background"
+                    ? m(msg("Background task failed"))
+                    : m(msg("Could not start thread")),
+              description: detail,
               actionProps: {
                 children: m(msg("Open draft")),
                 onClick: () => {

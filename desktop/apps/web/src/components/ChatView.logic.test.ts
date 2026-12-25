@@ -18,6 +18,7 @@ import {
   deriveAvailableRevertTurnCounts,
   hasThreadStartCheckpoint,
   snapshotComposerSend,
+  sendConnectionNotice,
   resolveProactiveSubagentsOfferRevision,
 } from "./ChatView.logic";
 import {
@@ -53,6 +54,7 @@ import { environmentThreadDetails } from "../state/threads";
 import type { Thread } from "../types";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { makeThreadFixture, makeThreadProjectionFixture } from "../test-fixtures";
+
 import {
   getAntigravitySendBlockReason,
   resolveComposerProviderSelection,
@@ -66,6 +68,21 @@ import {
   waitForRevertedMessage,
 } from "./ChatView.logic";
 
+describe("sendConnectionNotice", () => {
+  it("distinguishes a dropped acknowledgement from a failed preparation", () => {
+    const error = new Error("Relay environment disconnected.");
+    expect(sendConnectionNotice(error, false, false)).toContain("before sending");
+    expect(sendConnectionNotice(error, true, false)).toContain("already be running");
+    expect(sendConnectionNotice(null, true, true)).toContain("Delivery unconfirmed");
+    expect(sendConnectionNotice(null, false, true)).toBeNull();
+  });
+
+  it("preserves account and validation errors", () => {
+    for (const message of ["ChatGPT disconnected. Sign in again.", "Invalid attachment"]) {
+      expect(sendConnectionNotice(new Error(message), true, false)).toBeNull();
+    }
+  });
+});
 const environmentId = EnvironmentId.make("environment-local");
 const projectId = ProjectId.make("project-1");
 const threadId = ThreadId.make("thread-1");

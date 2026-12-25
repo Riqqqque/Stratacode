@@ -22,6 +22,8 @@
     <string name="forget">Forget computer</string>
     <string name="forget_message">Clear this phone’s connection, cookies and local workspace storage? Your computer keeps your chats. You can revoke the phone in Sharing &amp; access.</string>
     <string name="failed">Couldn’t reach your computer</string>
+    <string name="reconnecting">Reconnecting (%1$d/3) · Back to cancel</string>
+    <string name="renderer_error">Android stopped the workspace view repeatedly. Close other apps or update Android System WebView, then reconnect to your saved computer.</string>
     <string name="offline_hint">Check that Stratacode is running and your computer is awake. Away from home? Connect both devices to Tailscale and pair with the computer’s Tailscale address.</string>
     <string name="tls_error">The certificate could not be verified. Check your server’s HTTPS configuration.</string>
     <string name="lan_permission">Allow local network access in Android settings to connect to your computer.</string>

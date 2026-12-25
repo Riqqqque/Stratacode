@@ -338,7 +338,7 @@ const withActiveRun =
   });
 
 const calculateRestartDelay = (attempt: number): Duration.Duration =>
-  Duration.min(Duration.times(INITIAL_RESTART_DELAY, 2 ** attempt), MAX_RESTART_DELAY);
+  Duration.min(Duration.times(INITIAL_RESTART_DELAY, 2 ** Math.min(attempt, 5)), MAX_RESTART_DELAY);
 
 const closeRun = (
   run: ActiveBackendRun,
@@ -1123,7 +1123,6 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
                   true,
                   {
                     ...latest,
-                    restartAttempt: 0,
                     ready: true,
                   },
                 ] as const;
@@ -1132,6 +1131,20 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
                 return;
               }
 
+              // A process can briefly report ready on every pass through a crash loop.
+              yield* Effect.forkIn(
+                Effect.sleep(Duration.seconds(30)).pipe(
+                  Effect.andThen(
+                    SubscriptionRef.update(state, (latest) => {
+                      const active = Option.getOrUndefined(latest.active);
+                      return active?.id === runId && !active.exitObserved && latest.ready
+                        ? { ...latest, restartAttempt: 0 }
+                        : latest;
+                    }),
+                  ),
+                ),
+                runScope,
+              );
               yield* Ref.set(migrationProgress, null);
               yield* spec.onMigrationProgress?.(null) ?? Effect.void;
               yield* spec.onReady?.(config.value.httpBaseUrl, pid) ?? Effect.void;

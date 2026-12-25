@@ -703,6 +703,47 @@ describe("DesktopBackendManager", () => {
     }),
   );
 
+  it.effect("backs off across short ready periods until a backend stays healthy", () =>
+    Effect.gen(function* () {
+      const exits = yield* Queue.unbounded<void>();
+      let starts = 0;
+      const instance = yield* makeTestInstance({
+        spawnerLayer: Layer.succeed(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make(() =>
+            Effect.sync(() =>
+              makeProcess({
+                exitCode: Queue.take(exits).pipe(Effect.as(ChildProcessSpawner.ExitCode(1))),
+              }),
+            ),
+          ),
+        ),
+        onReady: Effect.sync(() => {
+          starts++;
+        }),
+      });
+      yield* instance.start;
+      yield* TestClock.adjust(1);
+      assert.equal(starts, 1);
+      for (const delay of [500, 1000, 2000]) {
+        const before = starts;
+        yield* Queue.offer(exits, undefined);
+        yield* TestClock.adjust(delay - 1);
+        assert.equal(starts, before);
+        yield* TestClock.adjust(1);
+        assert.equal(starts, before + 1);
+      }
+      yield* TestClock.adjust(30000);
+      assert.equal((yield* instance.snapshot).restartAttempt, 0);
+      yield* Queue.offer(exits, undefined);
+      yield* TestClock.adjust(1);
+      assert.equal((yield* instance.snapshot).restartAttempt, 1);
+      yield* instance.stop();
+      yield* TestClock.adjust(30000);
+      assert.equal(starts, 4);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
   it.effect("restarts when start is requested during stop teardown", () =>
     Effect.gen(function* () {
       const starts = yield* Queue.unbounded<number>();

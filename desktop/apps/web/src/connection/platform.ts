@@ -70,25 +70,48 @@ function currentNetworkStatus(): "unknown" | "offline" | "online" {
   if (typeof navigator === "undefined") {
     return "unknown";
   }
-  return navigator.onLine ? "online" : "offline";
+  return typeof navigator.onLine === "boolean"
+    ? navigator.onLine
+      ? "online"
+      : "offline"
+    : "unknown";
+}
+
+// A suspended WebView can miss the browser's online event. The supervisor
+// parks remote hosts while offline, so a wakeup probe alone cannot recover.
+export function watchNetworkStatus(
+  notify: (status: ReturnType<typeof currentNetworkStatus>) => void,
+) {
+  let last: ReturnType<typeof currentNetworkStatus> | undefined;
+  const refresh = () => {
+    const status = currentNetworkStatus();
+    if (last !== status) {
+      last = status;
+      notify(status);
+    }
+  };
+  const visible = () => {
+    if (document.visibilityState === "visible") refresh();
+  };
+  const events = ["online", "offline", "pageshow", "focus"] as const;
+  for (const event of events) window.addEventListener(event, refresh);
+  document.addEventListener("visibilitychange", visible);
+  const unsubscribe = window.desktopBridge?.onSystemResume?.(refresh);
+  // Close the gap between reading the initial status and registering listeners.
+  refresh();
+  return () => {
+    for (const event of events) window.removeEventListener(event, refresh);
+    document.removeEventListener("visibilitychange", visible);
+    unsubscribe?.();
+  };
 }
 
 const layerConnectivity = Connectivity.layer({
   status: Effect.sync(currentNetworkStatus),
   changes: Stream.callback((queue) =>
     Effect.acquireRelease(
-      Effect.sync(() => {
-        const online = () => Queue.offerUnsafe(queue, "online");
-        const offline = () => Queue.offerUnsafe(queue, "offline");
-        window.addEventListener("online", online);
-        window.addEventListener("offline", offline);
-        return { online, offline };
-      }),
-      ({ online, offline }) =>
-        Effect.sync(() => {
-          window.removeEventListener("online", online);
-          window.removeEventListener("offline", offline);
-        }),
+      Effect.sync(() => watchNetworkStatus((status) => Queue.offerUnsafe(queue, status))),
+      (unsubscribe) => Effect.sync(unsubscribe),
     ).pipe(Effect.asVoid),
   ),
 });

@@ -3,7 +3,7 @@
 <p align="center">A local coding workspace for Windows with an Android companion.</p>
 <p align="center">
   <a href="https://github.com/Riqqqque/Stratacode/releases/latest/download/Stratacode-Setup.exe"><strong>Install for Windows</strong></a> &nbsp; · &nbsp;
-  <a href="https://github.com/Riqqqque/Stratacode/releases/download/v0.5.9/Stratacode-Android.apk"><strong>Download Android</strong></a> &nbsp; · &nbsp;
+  <a href="https://github.com/Riqqqque/Stratacode/releases/latest/download/Stratacode-Android.apk"><strong>Download Android</strong></a> &nbsp; · &nbsp;
   <a href="https://github.com/Riqqqque/Stratacode/releases/latest">Release notes and checksums</a>
 </p>
 
@@ -86,12 +86,12 @@ Run the following PowerShell commands from the repository root. Choose a new out
 ```powershell
 $kit = Join-Path $PWD ".local/desktop-kit"
 $runtime = Join-Path $PWD ".local/openrouter-runtime"
-$out = Join-Path $PWD ".local/build-0.5.10"
+$out = Join-Path $PWD ".local/build-0.5.11"
 npm install --prefix $kit --save-exact "@electron/asar@4.2.0" rcedit@5.0.2
 npm install --prefix $runtime --ignore-scripts --save-exact "@earendil-works/pi-coding-agent@1.11.0"
 
 Set-Location desktop
-$env:APP_VERSION = "0.5.10"
+$env:APP_VERSION = "0.5.11"
 $env:STRATACODE_PUBLIC_BUILD = "1"
 $env:T3CODE_WEB_SOURCEMAP = "0"
 $env:PNPM_CONFIG_MANAGE_PACKAGE_MANAGER_VERSIONS = "false"

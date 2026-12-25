@@ -140,6 +140,77 @@ const createRun = Effect.fn(function* (
 });
 
 it.effect.each(["startup", "shutdown"] as const)(
+  "%s keeps paid drafts and never redispatches unconfirmed OpenRouter work",
+  (trigger) =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const recovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const now = yield* DateTime.now;
+      const instanceId = ProviderInstanceId.make("orchat-test");
+      const paid = {
+        providerInstanceId: instanceId,
+        modelSelection: { instanceId, model: "test" },
+      };
+      for (const author of ["agent", "user"] as const) {
+        const threadId = yield* createThread(`paid-${trigger}-${author}`, paid);
+        const messageId = MessageId.make(`message:${threadId}`);
+        const runId = yield* createRun(threadId, "starting", {
+          ...paid,
+          userMessageId: messageId,
+          startedAt: null,
+        });
+        yield* projections.apply({
+          id: EventId.make(`message:${threadId}`),
+          type: "message.updated",
+          threadId,
+          runId,
+          occurredAt: now,
+          payload: {
+            id: messageId,
+            threadId,
+            runId,
+            nodeId: null,
+            role: "user",
+            text: "Check the files",
+            attachments: [],
+            streaming: false,
+            createdAt: now,
+            updatedAt: now,
+            createdBy: author,
+            creationSource: author === "agent" ? "mcp" : "web",
+          },
+        });
+        yield* recovery.reconcile(trigger);
+        yield* TestClock.adjust("1 second");
+        yield* recovery.reconcile("startup");
+        const snapshot = yield* projections.getThreadProjection(threadId);
+        assert.deepEqual(
+          snapshot.messages.map((message) => message.id),
+          [messageId],
+        );
+        assert.equal(snapshot.runs.length, 1);
+        if (author === "user") {
+          assert.equal(snapshot.runs[0]?.status, "queued");
+          assert.isTrue(snapshot.runs[0]?.queueHeld);
+        } else {
+          assert.equal(snapshot.runs[0]?.status, "cancelled");
+          assert.equal(
+            snapshot.turnItems.filter(
+              (item) => item.type === "system_notice" && item.message.includes("OpenRouter"),
+            ).length,
+            1,
+          );
+        }
+        assert.deepEqual(
+          yield* outbox.listByCommandId(CommandId.make(`command:restart-resend:${runId}`)),
+          [],
+        );
+      }
+    }).pipe(Effect.provide(layerRecoveryTest)),
+);
+
+it.effect.each(["startup", "shutdown"] as const)(
   "%s cancels queued buffered wakes and holds durable messages",
   (trigger) =>
     Effect.gen(function* () {
@@ -786,6 +857,30 @@ it.effect("includes shared sessions and provider-owned background rosters in rec
       [preparedSessionId],
     );
     assert.equal(restartContinuationRun(preparedState, yield* DateTime.now)?.id, preparedRunId);
+    // A paid continuation prepared before a crash must not run on the next startup.
+    const paidId = ProviderInstanceId.make("orchat-test");
+    assert.isUndefined(
+      restartContinuationRun(
+        {
+          ...preparedState,
+          thread: { ...preparedState.thread, providerInstanceId: paidId },
+          runs: preparedState.runs.map((run) => ({
+            ...run,
+            providerInstanceId: paidId,
+            modelSelection: { ...run.modelSelection, instanceId: paidId },
+          })),
+          providerSessions: preparedState.providerSessions.map((session) => ({
+            ...session,
+            providerInstanceId: paidId,
+          })),
+          providerThreads: preparedState.providerThreads.map((thread) => ({
+            ...thread,
+            providerInstanceId: paidId,
+          })),
+        },
+        yield* DateTime.now,
+      ),
+    );
     assert.deepEqual(yield* projections.getUnreadableThreadIds(), []);
     const sql = yield* SqlClient.SqlClient;
     yield* sql`
