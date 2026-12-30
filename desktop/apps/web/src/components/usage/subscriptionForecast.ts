@@ -51,6 +51,12 @@ export function subscriptionForecast(
   return { kind: "earlyLimit", at } as const;
 }
 
+export function compactLimitTime(remaining: number, m: M = mSource) {
+  if (remaining < 5 * MINUTE) return m(msg("<5m"));
+  const step = remaining >= 24 * 60 * MINUTE ? 60 * MINUTE : 5 * MINUTE;
+  return formatDuration(Math.max(step, Math.round(remaining / step) * step), m);
+}
+
 export function forecastLabel(
   forecast: ReturnType<typeof subscriptionForecast>,
   now: number,
@@ -59,8 +65,7 @@ export function forecastLabel(
   switch (forecast?.kind) {
     case "earlyLimit": {
       const remaining = forecast.at - now;
-      const step = remaining >= 24 * 60 * MINUTE ? 60 * MINUTE : 5 * MINUTE;
-      const time = formatDuration(Math.max(step, Math.round(remaining / step) * step), m);
+      const time = compactLimitTime(remaining, m);
       return remaining < 5 * MINUTE
         ? m(msg("At this pace, limit in under 5 min"))
         : m(msg`At this pace, limit in about ${{ time }}`);

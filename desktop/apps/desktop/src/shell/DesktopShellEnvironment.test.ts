@@ -122,11 +122,14 @@ function runShellEnvironment(input: {
   readonly failure?: PlatformError.PlatformError;
   readonly processSpawner?: ChildProcessSpawner.ChildProcessSpawner["Service"];
 }) {
+  // Resolve the host temp directory before the shell fixture replaces process.env.
+  const tempDirectory = NodeOS.tmpdir();
   const layerEnvironment = Layer.effect(
     DesktopEnvironment.DesktopEnvironment,
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const stateDir = input.stateDir ?? (yield* fs.makeTempDirectoryScoped());
+      const stateDir =
+        input.stateDir ?? (yield* fs.makeTempDirectoryScoped({ directory: tempDirectory }));
       return DesktopEnvironment.DesktopEnvironment.of({
         platform: input.platform,
         stateDir,
@@ -770,7 +773,14 @@ describe("DesktopShellEnvironment", () => {
         ];
 
         for (const testCase of cases) {
-          const home = yield* fileSystem.makeTempDirectoryScoped();
+          // The simulated login shell uses colon-delimited POSIX paths. Use a
+          // rooted path on the current drive so its drive letter isn't an entry.
+          const dir = yield* fileSystem.makeTempDirectoryScoped({
+            ...(process.platform === "win32"
+              ? { directory: process.cwd(), prefix: "test-shell-" }
+              : {}),
+          });
+          const home = process.platform === "win32" ? dir.slice(2).replaceAll("\\", "/") : dir;
           if (testCase.localBin) {
             yield* fileSystem.makeDirectory(`${home}/.local/bin`, { recursive: true });
           }

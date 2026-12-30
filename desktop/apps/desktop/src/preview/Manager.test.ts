@@ -2,6 +2,7 @@ import * as NodeEvents from "node:events";
 
 import { it as effectIt } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodePath from "@effect/platform-node/NodePath";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import type {
   DesktopPreviewFindResultEvent,
@@ -25,6 +26,8 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import type * as Scope from "effect/Scope";
 import { TestClock } from "effect/testing";
+import * as NodeFSP from "node:fs/promises";
+import * as path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
@@ -220,7 +223,7 @@ const managerLayer = (
         ? layerFileSystem
         : Layer.succeed(FileSystem.FileSystem, artifacts.fileSystem),
     ),
-    Layer.provideMerge(Path.layer),
+    Layer.provideMerge(artifacts === undefined ? Path.layer : NodePath.layer),
     Layer.provideMerge(NodeCrypto.layer),
     Layer.provideMerge(Layer.succeed(HostProcess.Platform, platform)),
   );
@@ -2481,7 +2484,7 @@ describe("PreviewManager", () => {
         }).pipe(
           Effect.provide(
             managerLayer("darwin", {
-              directory: `${dir}/artifacts`,
+              directory: path.join(dir, "artifacts"),
               fileSystem: wrapFileSystem(fs),
             }),
           ),
@@ -2528,21 +2531,36 @@ describe("PreviewManager", () => {
     effectIt.effect("refuses a saved capture replaced by a symlink or another file", () =>
       withArtifactManager((manager, dir, fs) =>
         Effect.gen(function* () {
-          const outside = `${dir}/outside`;
+          const outside = path.join(dir, "outside");
           yield* fs.makeDirectory(outside);
           // The link points at the saved file itself, so only refusing the link can reject it.
           const linked = yield* manager.saveRecording("tab_a", "video/webm", new Uint8Array([1]));
-          yield* fs.rename(linked.path, `${dir}/saved-capture`);
-          yield* fs.symlink(`${dir}/saved-capture`, linked.path);
+          const saved = path.join(outside, "saved-capture");
+          yield* fs.rename(linked.path, saved);
+          yield* Effect.promise(async () => {
+            try {
+              await NodeFSP.symlink(saved, linked.path, "file");
+            } catch (error) {
+              if (process.platform !== "win32" || (error as NodeJS.ErrnoException).code !== "EPERM") {
+                throw error;
+              }
+              // Windows without symlink privileges still supports an actual reparse point.
+              await NodeFSP.symlink(outside, linked.path, "junction");
+            }
+            expect((await NodeFSP.lstat(linked.path)).isSymbolicLink()).toBe(true);
+          });
           expect(yield* failureOf(manager.readArtifact(linked.id, 1024))).toMatchObject({
             _tag: "PreviewArtifactUnavailableError",
           });
 
           const moved = yield* manager.saveRecording("tab_b", "video/webm", new Uint8Array([2]));
-          const name = moved.path.slice(moved.path.lastIndexOf("/") + 1);
-          yield* fs.writeFileString(`${outside}/${name}`, "secret");
-          yield* fs.rename(`${dir}/artifacts`, `${dir}/artifacts-old`);
-          yield* fs.symlink(outside, `${dir}/artifacts`);
+          const name = path.basename(moved.path);
+          yield* fs.writeFileString(path.join(outside, name), "secret");
+          const artifacts = path.join(dir, "artifacts");
+          yield* fs.rename(artifacts, path.join(dir, "artifacts-old"));
+          yield* Effect.promise(() =>
+            NodeFSP.symlink(outside, artifacts, process.platform === "win32" ? "junction" : "dir"),
+          );
           expect(yield* failureOf(manager.readArtifact(moved.id, 1024))).toMatchObject({
             _tag: "PreviewArtifactUnavailableError",
           });

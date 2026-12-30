@@ -1,12 +1,13 @@
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
 import { type DesktopBridge, type DesktopUpdateState } from "@t3tools/contracts";
 import { desktopDownloadPage } from "@t3tools/shared/cliRelease";
 import * as Schema from "effect/Schema";
-import { ArrowUpCircleIcon, TriangleAlertIcon } from "lucide-react";
+import { Atom } from "effect/reactivity";
+import { ArrowUpCircleIcon, TriangleAlertIcon, LoaderCircleIcon } from "lucide-react";
 import { getMessages, msg, T, useGT, useMessages } from "gt-react";
-import { type ComponentProps, type ReactNode, useId, useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, useContext, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { isElectron } from "../../env";
@@ -59,6 +60,7 @@ import { UpdateEverythingDialog } from "./UpdateEverythingDialog";
 import type { UpdateEverythingRun, UpdateRunLocalState } from "./updateEverything.logic";
 import {
   clearSavedUpdateEverythingResult,
+  remoteUpdateBusyAtom,
   saveUpdateEverythingResult,
   useUpdateEverythingRun,
 } from "./updateEverythingRun";
@@ -233,21 +235,44 @@ export async function confirmAndInstallLocalUpdate(
 }
 
 // Settings and the sidebar can both be open before the first IPC progress event.
-let portableDownloadPending = false;
+const portablePendingAtom = Atom.make(false).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("portable-update-pending"),
+);
 
 export function usePortableUpdate(state: DesktopUpdateState | null) {
   const messages = useMessages();
-  const [starting, setStarting] = useState(false);
+  const registry = useContext(RegistryContext);
+  const starting = useAtomValue(portablePendingAtom);
+  const busy = useAtomValue(remoteUpdateBusyAtom);
   const view = getPortableUpdateView(state, messages, isWindowsPlatform(navigator.platform));
   if (!view || typeof window.desktopBridge?.downloadUpdate !== "function") return null;
   return {
     ...view,
-    canStart: view.canStart && !starting,
+    ...(view.canStart && busy
+      ? {
+          label: messages(msg("Server update in progress")),
+          detail: messages(msg("Finish the server update, then try again.")),
+        }
+      : view.canStart && starting
+        ? {
+            label: state?.portableUpdate
+              ? messages(msg("Starting update…"))
+              : messages(msg("Checking for updates…")),
+          }
+        : {}),
+    canStart: view.canStart && !starting && !busy,
     start: async () => {
       const bridge = window.desktopBridge;
-      if (!bridge || !view.canStart || starting || portableDownloadPending) return;
-      portableDownloadPending = true;
-      setStarting(true);
+      if (
+        !bridge ||
+        !view.canStart ||
+        busy ||
+        registry.get(remoteUpdateBusyAtom) ||
+        registry.get(portablePendingAtom)
+      )
+        return;
+      registry.set(portablePendingAtom, true);
       try {
         if (!state?.portableUpdate) {
           const result = await bridge.checkForUpdate();
@@ -273,6 +298,13 @@ export function usePortableUpdate(state: DesktopUpdateState | null) {
           )
             return;
         }
+        if (registry.get(remoteUpdateBusyAtom)) {
+          toastUpdateError(
+            messages(msg("Server update in progress")),
+            messages(msg("Try again when the server update finishes.")),
+          );
+          return;
+        }
         const result = await bridge.downloadUpdate();
         if (
           !result.completed &&
@@ -290,8 +322,7 @@ export function usePortableUpdate(state: DesktopUpdateState | null) {
           thrownErrorMessage(error, messages) ?? messages(msg("Please try again.")),
         );
       } finally {
-        portableDownloadPending = false;
-        setStarting(false);
+        registry.set(portablePendingAtom, false);
       }
     },
   };
@@ -326,11 +357,15 @@ function ManualUpdateNotice({ state }: { state: DesktopUpdateState }) {
                 aria-disabled={!portable.canStart || undefined}
                 onClick={() => void portable.start()}
               >
-                <DesktopUpdateStatusIcon
-                  status={status}
-                  isCheckAnimating={status === "checking"}
-                  downloadPercent={state.downloadPercent}
-                />
+                {status === "downloading" && state.downloadPercent === 100 ? (
+                  <LoaderCircleIcon aria-hidden className="size-4 motion-safe:animate-spin" />
+                ) : (
+                  <DesktopUpdateStatusIcon
+                    status={status}
+                    isCheckAnimating={status === "checking"}
+                    downloadPercent={state.downloadPercent}
+                  />
+                )}
               </Button>
             }
           />
@@ -393,11 +428,27 @@ function ManualUpdateNotice({ state }: { state: DesktopUpdateState }) {
 }
 
 export function SidebarUpdatePill() {
-  return <SidebarUpdateControl />;
+  const state = useDesktopUpdateState();
+  // Windows uses the standalone Stratacode release feed. Keep provider tools
+  // in Settings so a pending CLI upgrade can't substitute for an app update.
+  if (
+    isElectron &&
+    isWindowsPlatform(navigator.platform) &&
+    (state
+      ? state.channel === "latest" && !state.enabled && state.appArch === "x64"
+      : Boolean(window.desktopBridge?.downloadUpdate))
+  ) {
+    return state ? <WindowsAppUpdate state={state} /> : null;
+  }
+  return <SidebarUpdateControl state={state} />;
 }
 
-function SidebarUpdateControl() {
-  const state = useDesktopUpdateState();
+function WindowsAppUpdate({ state }: { state: DesktopUpdateState }) {
+  const denial = managedUpdatesDenial(usePrimaryManagedPolicy(), useMessages());
+  return denial ? null : <ManualUpdateNotice state={state} />;
+}
+
+function SidebarUpdateControl({ state }: { state: DesktopUpdateState | null }) {
   const gt = useGT();
   const messages = useMessages();
   // The desktop updates this machine, whose policy the primary environment reports.
@@ -662,7 +713,13 @@ function SidebarUpdateControl() {
             run={run}
             current={everything.machines}
             local={local}
-            icon={statusIcon}
+            icon={
+              run.phase === "updating" ? (
+                <LoaderCircleIcon aria-hidden className="size-4 motion-safe:animate-spin" />
+              ) : (
+                statusIcon
+              )
+            }
             {...(run.localVersion === null &&
             action === "install" &&
             localUpdateVersion !== null &&

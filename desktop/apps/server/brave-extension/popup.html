@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Stratacode for Brave</title>
+    <link rel="stylesheet" href="popup.css" />
+    <script type="module" src="popup.js"></script>
+  </head>
+  <body>
+    <header>
+      <strong>Stratacode</strong>
+      <span id="status" role="status">Checking</span>
+    </header>
+    <main>
+      <h1 id="origin">Current tab</h1>
+      <p id="summary"></p>
+      <button id="stopAll" hidden>Stop browser access</button>
+      <div id="always" hidden>
+        <button type="button" id="allowAlways">Allow all chats</button>
+        <p>
+          Every browser-enabled chat can read and control current and future regular web tabs,
+          including signed-in sites. Stays on after Brave restarts until you stop access.
+        </p>
+      </div>
+      <form hidden>
+        <label for="code">One chat only · Chat code</label>
+        <div class="row">
+          <input
+            id="code"
+            type="text"
+            placeholder="A1B2C3D4"
+            autocomplete="off"
+            spellcheck="false"
+            pattern="[A-Fa-f0-9]{8}"
+            maxlength="8"
+            required
+            title="Eight characters from your Stratacode chat"
+          />
+          <button id="share">Share tab</button>
+        </div>
+        <p>Only use your own chat code. The model may receive page content and act as you.</p>
+        <button id="allTabs" type="button">Allow all tabs for this chat</button>
+        <p id="scope">
+          Allow one chat to read, control, open and close regular web tabs until you stop it or quit
+          Brave. Private windows and browser settings stay off limits.
+        </p>
+      </form>
+      <p id="error" role="alert"></p>
+    </main>
+    <section hidden>
+      <h2>Shared tabs</h2>
+      <ul></ul>
+      <p>Sharing ends when you stop it, change sites, close the tab or quit Brave.</p>
+    </section>
+  </body>
+</html>

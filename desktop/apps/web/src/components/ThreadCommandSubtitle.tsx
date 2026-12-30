@@ -1,7 +1,6 @@
 import type { ProviderDriverKind } from "@t3tools/contracts";
 import { T } from "gt-react";
 import { FolderGit2Icon, FolderIcon, GitBranchIcon } from "lucide-react";
-import { ProjectFavicon, type ProjectFaviconProject } from "./ProjectFavicon";
 import { ProviderInstanceIcon } from "./chat/ProviderInstanceIcon";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
@@ -32,8 +31,6 @@ function WorkspaceIcon(props: { variant: ThreadCommandSubtitleVariant; isWorktre
 }
 
 export function ThreadCommandSubtitle(props: {
-  project: ProjectFaviconProject | null;
-  projectIconFallbacks: ReadonlyArray<ProjectFaviconProject>;
   projectTitle: string | null;
   environmentLabel?: string | null;
   branch: string | null;
@@ -66,13 +63,6 @@ export function ThreadCommandSubtitle(props: {
         props.className,
       )}
     >
-      {projectLabel && props.project ? (
-        <ProjectFavicon
-          project={props.project}
-          fallbackProjects={props.projectIconFallbacks}
-          className="size-3 shrink-0"
-        />
-      ) : null}
       {projectLabel ? (
         <span className="max-w-max flex-1 truncate" dir={textDirection(projectLabel)}>
           {projectLabel}

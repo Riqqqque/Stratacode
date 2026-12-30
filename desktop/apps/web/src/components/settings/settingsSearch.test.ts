@@ -44,6 +44,12 @@ const ITEMS: ReadonlyArray<SettingsSearchItem> = [
 ];
 
 describe("searchSettings", () => {
+  it("links forecast searches to the sidebar estimate switch", () => {
+    expect(searchSettings("forecast")).toContainEqual(
+      expect.objectContaining({ id: "sidebar-usage-estimates", to: "/settings/general" }),
+    );
+  });
+
   it("matches titles, sections, and remembered setting details", () => {
     expect(searchSettings("word", ITEMS).map((item) => item.id)).toEqual(["word-wrap"]);
     expect(searchSettings("network", ITEMS).map((item) => item.id)).toEqual(["network-access"]);

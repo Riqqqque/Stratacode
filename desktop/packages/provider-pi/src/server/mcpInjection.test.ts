@@ -33,6 +33,59 @@ const mcpSession = {
 };
 
 describe("pi T3 MCP injection", () => {
+  it("loads only library files for managed OpenRouter sessions", () => {
+    const { args } = buildPiRpcLaunch({
+      launchArgs: ["--offline", "--skill", "outside", "--skill=other"],
+      environment: {},
+      extensionPath: "/tmp/pi-bridge.ts",
+      mcpSession: {
+        ...mcpSession,
+        providerInstanceId: ProviderInstanceId.make("orchat-test"),
+        tools: {
+          servers: [],
+          disabledSkills: [],
+          fingerprint: "local",
+          librarySkills: [{ name: "one", path: "/local skills/one/SKILL.md" }],
+        },
+      },
+    });
+    assert.include(args, "--no-skills");
+    assert.deepEqual(
+      args.filter((_, i) => args[i - 1] === "--skill"),
+      ["/local skills/one/SKILL.md"],
+    );
+    assert.notInclude(args, "--skill=other");
+    assert.include(args, "--offline");
+  });
+  it("loads only the builtin discovery extension for managed OpenRouter MCP sessions", () => {
+    const input = {
+      launchArgs: ["--no-extensions", "--offline"],
+      environment: { T3_PI_MANAGED_OPENROUTER: "1" },
+      mcpSession: { ...mcpSession, providerInstanceId: ProviderInstanceId.make("orchat-test") },
+      extensionPath: "/tmp/pi-bridge.ts",
+    };
+    const managed = buildPiRpcLaunch(input);
+    assert.deepEqual(managed.args.slice(2), [
+      "--no-extensions",
+      "--offline",
+      "--extension",
+      input.extensionPath,
+      "--extension",
+      "builtin:tool-search",
+    ]);
+    assert.equal(managed.env.T3_PI_MANAGED_OPENROUTER, "1");
+    for (const override of [
+      { disableTools: true },
+      { disableExtensions: true },
+      { mcpSession },
+      { mcpSession: undefined },
+    ]) {
+      const launch = buildPiRpcLaunch({ ...input, ...override });
+      assert.notInclude(launch.args, "builtin:tool-search");
+      assert.isUndefined(launch.env.T3_PI_MANAGED_OPENROUTER);
+    }
+  });
+
   it("always adds the permission bridge and configures MCP when available", () => {
     const resolvedArgs = resolvePiLaunchArgs(
       "--extension=/home/user/.pi/agent/extensions/demo.ts --session-dir=/tmp/pi-sessions --provider=anthropic --model=claude-sonnet --tools='' --name=-review --extension-flag=kept",

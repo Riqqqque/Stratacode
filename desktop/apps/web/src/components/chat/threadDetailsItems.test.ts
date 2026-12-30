@@ -30,6 +30,7 @@ describe("thread details items", () => {
       threadDetailsUsageEnabled: row.legacy,
     });
     expect(visibility.usage).toBe(row.usage);
+    expect(visibility.agentUsage).toBe(true);
     expect(visibility.context).toBe(row.context);
     expect(visibility.servers).toBe(true);
     expect(visibility.gitActions).toBe(false);
@@ -62,6 +63,7 @@ describe("thread details items", () => {
       "relationships",
       "tasks",
       "usage",
+      "agentUsage",
       "context",
       "machineLoad",
       "environment",

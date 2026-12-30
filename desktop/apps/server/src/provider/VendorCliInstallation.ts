@@ -88,6 +88,36 @@ const SCRIPT_TIMEOUT = "15 minutes";
 const VERSION_TIMEOUT = "30 seconds";
 const VERSION_PATTERN = /\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/u;
 
+// Install states are broadcast to clients. Never forward vendor output, URLs or local paths.
+function windowsInstallHint(output: string, driver: VendorCliInstallDriver) {
+  if (/git[- ]bash|git for windows/i.test(output)) {
+    return "Install Git for Windows with Git Bash, then retry.";
+  }
+  if (/not enough space|disk full|ENOSPC/i.test(output)) {
+    return "Free up disk space on this computer, then retry.";
+  }
+  if (/certificate|SSL\/TLS|secure channel|trust relationship/i.test(output)) {
+    return "Windows could not verify the download. Check the clock and network settings, then retry.";
+  }
+  if (
+    /access (?:is )?denied|unauthorizedaccess|permission denied|blocked by|running scripts is disabled/i.test(
+      output,
+    )
+  ) {
+    return "Windows blocked the installation. Check app permissions or ask your administrator.";
+  }
+  if (
+    /remote name|resolve host|connect to|proxy|timed out|network|webexception|\b(?:403|407|429|50[0234])\b/i.test(
+      output,
+    )
+  ) {
+    return "Check your connection and proxy settings, then retry the download.";
+  }
+  return driver === "codex"
+    ? "Retry, or choose ChatGPT account in Settings > Providers > Codex."
+    : "Use Show command to run the installer in PowerShell, then retry.";
+}
+
 const isTerminal = (state: ProviderInstallState) =>
   state.phase === "succeeded" || state.phase === "failed" || state.phase === "cancelled";
 // The fallback fields a client acts on; a change to any of them makes a finished operation stale.
@@ -143,6 +173,8 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
   const serviceScope = yield* Effect.scope;
   const scriptCommand = options.scriptCommand ?? defaultScriptCommand;
   const gate = yield* Semaphore.make(1);
+  // Windows installers can each read and replace the same user PATH during Set up all.
+  const windowsInstallGate = yield* Semaphore.make(1);
 
   const idle = (driver: VendorCliInstallDriver): ProviderInstallState => ({
     driver: ProviderDriverKind.make(driver),
@@ -188,7 +220,11 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
   ) {
     const name = DISPLAY_NAMES[driver];
     const missing = () =>
-      failure(driver, "verify", `The ${name} installer finished, but Stratacode cannot find the CLI.`);
+      failure(
+        driver,
+        "verify",
+        `The ${name} installer finished, but Stratacode cannot find the CLI.`,
+      );
     const executablePath = yield* resolveCommandPath(vendorCliBinary(driver), { env }).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, path),
@@ -226,19 +262,23 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
     } satisfies VendorCliExecutable;
   });
 
-  /**
-   * Runs the vendor script to the end and returns its exit code. The script's output is read and
-   * dropped: install status reaches every subscriber, so it never carries script text.
-   */
   const runScript = Effect.fn("VendorCliInstallation.runScript")(function* (
     driver: VendorCliInstallDriver,
     env: NodeJS.ProcessEnv,
   ) {
     const script = scriptCommand(driver, platform);
+    // PowerShell 7's module paths can prevent Windows PowerShell from loading
+    // Get-FileHash and Get-AuthenticodeSignature during vendor verification.
+    const installerEnv =
+      platform === "win32"
+        ? Object.fromEntries(
+            Object.entries(env).filter(([key]) => key.toUpperCase() !== "PSMODULEPATH"),
+          )
+        : env;
     return yield* Effect.gen(function* () {
       const child = yield* spawner.spawn(
         ChildProcess.make(script.command, script.args, {
-          env,
+          env: installerEnv,
           extendEnv: false,
           // No TTY and no input: a script that asks a question reads end-of-file and stops.
           stdin: "ignore",
@@ -247,8 +287,19 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
           forceKillAfter: "5 seconds",
         }),
       );
-      yield* child.all.pipe(Stream.runDrain, Effect.ignore, Effect.forkScoped);
-      return Number(yield* child.exitCode);
+      const [hint, exitCode] = yield* Effect.all(
+        [
+          collectUint8StreamText({ stream: child.all, maxBytes: 16_384 }).pipe(
+            Effect.map(({ text }) =>
+              platform === "win32" ? windowsInstallHint(text, driver) : "",
+            ),
+            Effect.orElseSucceed(() => ""),
+          ),
+          child.exitCode,
+        ],
+        { concurrency: "unbounded" },
+      );
+      return { exitCode: Number(exitCode), hint };
     }).pipe(
       Effect.scoped,
       Effect.timeoutOrElse({
@@ -385,25 +436,28 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
           if (Option.isSome(existing)) return yield* succeed(existing.value);
           yield* update({ phase: "downloading", message: `Running the ${name} installer.` });
           const script = yield* runScript(driver, input.env).pipe(Effect.result);
-          const scriptFailure =
-            script._tag === "Failure"
-              ? script.failure
-              : script.success !== 0
-                ? failure(
-                    driver,
-                    "install",
-                    `The ${name} installer failed (exit code ${script.success}).`,
-                  )
-                : undefined;
-          if (scriptFailure === undefined) {
-            // Lookups remember a missing command for a while; the CLI exists now.
+          if (script._tag === "Success") {
+            // Final PATH or shell setup can fail after a working CLI has already been installed.
             (yield* CommandResolutionCache).clear();
             yield* update({ phase: "verifying", message: `Checking the new ${name} CLI.` });
             const installed = yield* verify.pipe(Effect.result);
-            if (installed._tag === "Success") return yield* succeed(installed.success);
-            if (!input.fallback) return yield* installed.failure;
+            if (
+              installed._tag === "Success" &&
+              (script.success.exitCode === 0 || installed.success.version !== null)
+            ) {
+              return yield* succeed(installed.success);
+            }
+            if (!input.fallback) {
+              const { exitCode, hint } = script.success;
+              if (exitCode === 0 && installed._tag === "Failure") return yield* installed.failure;
+              return yield* failure(
+                driver,
+                "install",
+                `The ${name} installer failed (exit code ${exitCode}). ${hint}`.trim(),
+              );
+            }
           } else if (!input.fallback) {
-            return yield* scriptFailure;
+            return yield* script.failure;
           }
           yield* Effect.logInfo(
             "Vendor CLI installer did not produce a usable CLI; using fallback.",
@@ -416,7 +470,9 @@ export const make = Effect.fn("VendorCliInstallation.make")(function* (
 
         // Uninterruptible outside `run`, so the bookkeeping always finishes.
         const fiber = yield* Effect.forkIn(
-          Effect.interruptible(run).pipe(
+          Effect.interruptible(
+            platform === "win32" ? windowsInstallGate.withPermit(run) : run,
+          ).pipe(
             Effect.onError((cause) =>
               settle(
                 Cause.hasInterruptsOnly(cause)

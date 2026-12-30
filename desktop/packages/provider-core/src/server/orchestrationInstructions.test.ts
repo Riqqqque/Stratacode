@@ -100,6 +100,7 @@ describe("T3 device instructions", () => {
         previousState: state,
       });
       assert.equal(text.includes("## Stratacode browser"), hasBrowserTools);
+      assert.equal(text.includes("t3_brave"), hasBrowserTools);
       assert.equal(
         t3AcpPromptWithInstructions({ prompt: "Again.", state: next, previousState: next }),
         "Again.",

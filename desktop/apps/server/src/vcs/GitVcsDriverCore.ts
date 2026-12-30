@@ -204,6 +204,13 @@ const FETCHED_OBJECTS_REPACK_INTERVAL = Duration.hours(1);
 // As long as Git itself waits after a failed `gc --auto` (`gc.logExpiry`).
 const FETCHED_OBJECTS_REPACK_FAILURE_COOLDOWN = Duration.days(1);
 const FETCHED_OBJECTS_REPACK_TIMEOUT = Duration.minutes(5);
+// Git's delta window is per thread. Limit concurrent comparisons and stream
+// oversized blobs whole, without preventing deltas for medium-sized files.
+const FETCHED_OBJECTS_REPACK_DEFAULTS = {
+  "core.bigFileThreshold": "16m",
+  "pack.windowMemory": "16m",
+  "pack.threads": "1",
+};
 // Git's defaults for `gc.autoPackLimit` and `gc.auto`.
 const FETCHED_OBJECTS_PACK_LIMIT = 50;
 const FETCHED_OBJECTS_LOOSE_LIMIT = 6_700;
@@ -2402,15 +2409,15 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
   ) {
     const cwd = path.basename(gitCommonDir) === ".git" ? path.dirname(gitCommonDir) : gitCommonDir;
     if (!(yield* gitAtLeast(cwd, 41))) return;
-    if (!(yield* gitAtLeast(cwd, 53))) {
-      // Only `git config` honors GIT_CONFIG. Read the same settings as repack and multi-pack-index.
-      const env: NodeJS.ProcessEnv = { GIT_CONFIG: undefined };
-      if (hostPlatform === "win32") {
-        for (const key of Object.keys(yield* HostProcess.Environment)) {
-          if (key.toUpperCase() === "GIT_CONFIG") env[key] = undefined;
-        }
+    // Only `git config` honors GIT_CONFIG. Read the same settings as repack and multi-pack-index.
+    const env: NodeJS.ProcessEnv = { GIT_CONFIG: undefined };
+    if (hostPlatform === "win32") {
+      for (const key of Object.keys(yield* HostProcess.Environment)) {
+        if (key.toUpperCase() === "GIT_CONFIG") env[key] = undefined;
       }
-      const { stdout: config } = yield* executeGit(
+    }
+    if (!(yield* gitAtLeast(cwd, 53))) {
+      const settings = yield* executeGit(
         "GitVcsDriver.repackFetchedObjects.config",
         cwd,
         [
@@ -2423,6 +2430,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         ],
         { allowNonZeroExit: true, env },
       );
+      if (settings.stdoutTruncated || (settings.exitCode !== 0 && settings.exitCode !== 1)) return;
+      const config = settings.stdout;
       if (
         /^(extensions\.partialclone .|remote\..+\.(promisor true$|partialclonefilter ))/m.test(
           config,
@@ -2440,10 +2449,29 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     const packs = Number(/^packs: (\d+)$/m.exec(counts)?.[1] ?? 0);
     const loose = Number(/^count: (\d+)$/m.exec(counts)?.[1] ?? 0);
     if (packs <= FETCHED_OBJECTS_PACK_LIMIT && loose <= FETCHED_OBJECTS_LOOSE_LIMIT) return;
+    const settings = yield* executeGit(
+      "GitVcsDriver.repackFetchedObjects.defaults",
+      cwd,
+      [
+        "--git-dir",
+        gitCommonDir,
+        "config",
+        "--name-only",
+        "--get-regexp",
+        "^(core\\.bigfilethreshold|pack\\.(windowmemory|threads))$",
+      ],
+      { allowNonZeroExit: true, env },
+    );
+    // Exit 1 means no keys matched. Never infer defaults from a failed or truncated read.
+    if (settings.stdoutTruncated || (settings.exitCode !== 0 && settings.exitCode !== 1)) return;
+    const configured = new Set(settings.stdout.trim().toLowerCase().split(/\r?\n/));
+    const defaults = Object.entries(FETCHED_OBJECTS_REPACK_DEFAULTS).flatMap(([key, value]) =>
+      configured.has(key.toLowerCase()) ? [] : ["-c", `${key}=${value}`],
+    );
     yield* runGit(
       "GitVcsDriver.repackFetchedObjects",
       cwd,
-      ["--git-dir", gitCommonDir, "repack", "-d", "-l", "-q", "--geometric=2"],
+      [...defaults, "--git-dir", gitCommonDir, "repack", "-d", "-l", "-q", "--geometric=2"],
       { timeoutMs: Duration.toMillis(FETCHED_OBJECTS_REPACK_TIMEOUT), raisesOomScore: true },
     );
   });

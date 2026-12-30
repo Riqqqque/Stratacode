@@ -161,6 +161,44 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
     }),
   );
 
+  it.effect("loads the worker policy only from the selected server profile", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "worker-routing-" });
+      const cwd = path.join(root, "repo");
+      const resolve = () =>
+        resolveServerConfig(
+          { ...minimalWebFlags(root), cwd: Option.some(cwd), port: Option.some(8788) },
+          Option.none(),
+        ).pipe(
+          Effect.provide(
+            Layer.merge(
+              NetService.layer,
+              ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })),
+            ),
+          ),
+        );
+      const initial = yield* resolve();
+      expect(initial.localAstraWorkers).toBeUndefined();
+      yield* fs.writeFileString(path.join(cwd, "astra-workers.local"), "opencode-go-v1");
+      const flag = path.join(initial.stateDir, "astra-workers.local");
+      yield* fs.writeFileString(flag, "anything");
+      expect((yield* resolve()).localAstraWorkers).toBeUndefined();
+      yield* fs.writeFileString(flag, "opencode-go-v1\n");
+      expect((yield* resolve()).localAstraWorkers).toEqual({});
+      const binary = path.join(
+        initial.stateDir,
+        "local-tools/node_modules/@opencode/cli-windows-x64/bin/opencode.exe",
+      );
+      yield* fs.makeDirectory(path.dirname(binary), { recursive: true });
+      yield* fs.writeFileString(binary, "fixture");
+      expect((yield* resolve()).localAstraWorkers).toEqual(
+        process.platform === "win32" ? { openCodeBinary: binary } : {},
+      );
+    }),
+  );
+
   const acquireOwnership = (baseDir: string) =>
     acquireServerOwnership(NodePath.join(baseDir, "userdata", "server-runtime.json")).pipe(
       Effect.provide(Layer.merge(ProcessRunner.layer, NodeCrypto.layer)),
@@ -197,7 +235,7 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
       const cwd = path.join(baseDir, "project");
       const result = yield* resolveManualWebLaunch(baseDir, cwd);
       assert(Result.isFailure(result));
-      expect(result.failure).toContain("A T3 Code server is already running");
+      expect(result.failure).toContain("A Stratacode server is already running");
       expect(result.failure).toContain(`pid ${child.pid}`);
       expect(yield* fs.exists(cwd)).toBe(false);
     }),

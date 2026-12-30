@@ -259,5 +259,8 @@ export const enqueueSetup = <Id>(queue: ReadonlyArray<Id>, ids: ReadonlyArray<Id
  * The agent open on the page: the first one queued that still needs work. The queue holds the
  * agents Set up and Set up all asked for; a ready or cancelled one drops out, which opens the next.
  */
-export const openSetupAgent = <Id>(queue: ReadonlyArray<Id>, needsWork: (id: Id) => boolean) =>
-  queue.find(needsWork) ?? null;
+export const openSetupAgent = <Id>(
+  queue: ReadonlyArray<Id>,
+  needsWork: (id: Id) => boolean,
+  failed?: (id: Id) => boolean,
+) => queue.find((id) => needsWork(id) && !failed?.(id)) ?? queue.find(needsWork) ?? null;

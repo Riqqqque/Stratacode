@@ -1,3 +1,14 @@
+import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { ServerProvider } from "@t3tools/contracts";
+import type { ProviderAdapterTurnInput } from "@t3tools/provider-core/server/ProviderAdapter";
+import {
+  applySkillLibrary,
+  libraryCatalog,
+  libraryContext,
+  loadSkillLibrary,
+} from "../provider/skillLibrary.ts";
 import { it, assert } from "vite-plus/test";
 import * as Fiber from "effect/Fiber";
 import * as Deferred from "effect/Deferred";
@@ -270,4 +281,90 @@ it("never submits after revocation or duplicates a failed role", async () => {
       }
     }),
   );
+});
+
+it("delivers the same selected local skill to workers, advisor and chat adapters without loading history mentions", async () => {
+  const state = await mkdtemp(join(tmpdir(), "project-skills-"));
+  try {
+    assert.isUndefined(await Effect.runPromise(loadSkillLibrary(state)));
+    const root = join(state, "skills");
+    await mkdir(root);
+    const manifest = join(root, "library.json");
+    await writeFile(manifest, JSON.stringify({ "../outside": [] }));
+    assert.deepEqual(await Effect.runPromise(loadSkillLibrary(state)), []);
+    await writeFile(manifest, JSON.stringify({ check: ["bug"], other: [] }));
+    for (const name of ["check", "other"]) {
+      await mkdir(join(root, name));
+      await writeFile(
+        join(root, name, "SKILL.md"),
+        "---\nname: " + name + "\ndescription: Local skill\n---\nPrivate body for " + name,
+      );
+    }
+    const library = await Effect.runPromise(loadSkillLibrary(state));
+    assert.equal(library?.length, 2);
+    const calls: string[] = [];
+    await Effect.runPromise(
+      runProjectTeam({
+        ...request,
+        library: library!,
+        prepare: () =>
+          Effect.succeed(({ prompt }) => {
+            calls.push(prompt);
+            return Effect.succeed({ report: "done" });
+          }),
+      }),
+    );
+    assert.equal(calls.length, 6);
+    for (const prompt of calls) {
+      assert.include(prompt, "Private body for check");
+      assert.notInclude(prompt, "Private body for other");
+    }
+    const prefix = "Earlier: $other ";
+    const input = {
+      runtimePolicy: {},
+      message: { text: prefix + "$check and $check" },
+      inlineContextLength: prefix.length,
+    } as ProviderAdapterTurnInput;
+    for (const driver of ["codex", "claudeAgent", "opencode"]) {
+      const turn = await Effect.runPromise(applySkillLibrary(input, driver, library!, []));
+      assert.equal(turn.message.text, prefix + "skill check and skill check");
+      assert.equal(turn.appContext?.[0]?.text.match(/Private body for check/g)?.length, 1);
+      assert.notInclude(turn.appContext![0]!.text, "Private body for other");
+      const disabled = await Effect.runPromise(
+        applySkillLibrary(input, driver, library!, ["CHECK"]),
+      );
+      assert.notInclude(disabled.appContext![0]!.text, "Private body for check");
+    }
+    const snapshot = {
+      skills: [{ name: "old", path: "other", enabled: true }],
+      slashCommands: [{ name: "old" }, { name: "help" }],
+    };
+    const providers = ["codex", "claudeAgent", "opencode", "pi"].map((driver) => ({
+      ...snapshot,
+      driver,
+      workspaceSnapshots: [snapshot],
+    })) as unknown as ServerProvider[];
+    for (const provider of libraryCatalog(library)(providers)) {
+      for (const row of [provider, ...provider.workspaceSnapshots!]) {
+        assert.deepEqual(
+          row.skills.map((skill) => skill.name),
+          ["check", "other"],
+        );
+        assert.deepEqual(row.slashCommands, [{ name: "help" }]);
+      }
+    }
+    assert.equal(libraryCatalog(undefined)(providers), providers);
+    await writeFile(
+      join(root, "check", "SKILL.md"),
+      "---\nname: check\ndescription: Local skill\n---\nUpdated instructions",
+    );
+    const steer = await Effect.runPromise(libraryContext(library!, "$check", "steer"));
+    assert.include(steer.context, "Updated instructions");
+    assert.equal(
+      (await Effect.runPromise(libraryContext(library!, "no skills", "steer"))).context,
+      "",
+    );
+  } finally {
+    await rm(state, { recursive: true, force: true });
+  }
 });

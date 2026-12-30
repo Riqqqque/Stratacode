@@ -1,3 +1,4 @@
+import type { SkillLibrary } from "./provider/skillLibrary.ts";
 import * as Context from "effect/Context";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -66,6 +67,8 @@ export interface DeriveServerPathsOptions {
 export class ServerConfig extends Context.Service<
   ServerConfig,
   ServerDerivedPaths & {
+    readonly localSkills?: SkillLibrary;
+    readonly localAstraWorkers?: { readonly openCodeBinary?: string };
     readonly logLevel: LogLevel.LogLevel;
     readonly traceMinLevel: LogLevel.LogLevel;
     readonly traceTimingEnabled: boolean;

@@ -287,6 +287,27 @@ describe("agentSetupSteps", () => {
 });
 
 describe("Set up queue", () => {
+  it("continues past failed installations and returns to them without starting another install", () => {
+    const queue = ["claude", "codex", "agy"];
+    const pending = new Set(queue);
+    const failures = new Set(["claude", "agy"]);
+    const current = () =>
+      openSetupAgent(
+        queue,
+        (id) => pending.has(id),
+        (id) => failures.has(id),
+      );
+    expect(current()).toBe("codex");
+    pending.delete("codex");
+    expect(current()).toBe("claude");
+    failures.delete("claude");
+    expect(current()).toBe("claude");
+    pending.delete("claude");
+    expect(current()).toBe("agy");
+    pending.clear();
+    expect(current()).toBeNull();
+  });
+
   it("opens queued agents one at a time in list order, then the next once one is done", () => {
     const needsWork = new Set(["claude", "codex", "antigravity"]);
     const stillNeeds = (id: string) => needsWork.has(id);

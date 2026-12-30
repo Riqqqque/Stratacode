@@ -1,3 +1,4 @@
+import { loadSkillLibrary } from "../provider/skillLibrary.ts";
 import * as NetService from "@t3tools/shared/Net";
 import { isWildcardHost, normalizeHostname } from "@t3tools/shared/hostClassification";
 import {
@@ -294,6 +295,27 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
   const persistedObservabilitySettings = yield* loadPersistedObservabilitySettings(
     derivedPaths.settingsPath,
   );
+  // Machine-local opt-in. Never load provider policy from a project or synced settings.
+  const localSkills = yield* loadSkillLibrary(derivedPaths.stateDir);
+  const useAstraWorkers = yield* fs
+    .readFileString(path.join(derivedPaths.stateDir, "astra-workers.local"))
+    .pipe(
+      Effect.map((value) => value.trim() === "opencode-go-v1"),
+      Effect.orElseSucceed(() => false),
+    );
+  const openCodeBinary = path.join(
+    derivedPaths.stateDir,
+    "local-tools",
+    "node_modules",
+    "@opencode",
+    "cli-windows-x64",
+    "bin",
+    "opencode.exe",
+  );
+  const privateCli =
+    useAstraWorkers &&
+    process.platform === "win32" &&
+    (yield* fs.exists(openCodeBinary).pipe(Effect.orElseSucceed(() => false)));
   const startupPresentation = options?.startupPresentation ?? "browser";
   const isHeadlessStartup = startupPresentation === "headless";
   const noBrowser = Option.getOrElse(
@@ -454,6 +476,8 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     cwd,
     baseDir,
     ...derivedPaths,
+    ...(localSkills === undefined ? {} : { localSkills }),
+    ...(useAstraWorkers ? { localAstraWorkers: privateCli ? { openCodeBinary } : {} } : {}),
     serverTracePath,
     host,
     ...(privateNetworkOnly ? { privateNetworkOnly } : {}),

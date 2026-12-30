@@ -19,6 +19,7 @@ import {
   makeFakePiAdapter,
   makeSessionTreeFake,
   piRef,
+  piSessionPath,
   sessionMessage,
 } from "./fakePi.testkit.ts";
 
@@ -41,10 +42,10 @@ it.effect.each([
       scenario === "a checkpoint recorded before upgrading, followed by a session switch";
     const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
     const [oldFile, currentFile, previousForkFile, forkedFile] = [
-      `${dir}/old.jsonl`,
-      `${dir}/current.jsonl`,
-      `${dir}/previous-fork.jsonl`,
-      `${dir}/forked.jsonl`,
+      piSessionPath(dir, "old.jsonl"),
+      piSessionPath(dir, "current.jsonl"),
+      piSessionPath(dir, "previous-fork.jsonl"),
+      piSessionPath(dir, "forked.jsonl"),
     ];
     const oldEntries = [
       sessionMessage("u1", null, "user", 10),
@@ -169,6 +170,68 @@ it.effect.each([
               ? [{ type: "fork", file: repeated ? previousForkFile : oldFile }]
               : []),
           ],
+    );
+  }).pipe(Effect.scoped, Effect.provide(layerTest)),
+);
+
+it.effect("rolls back a session whose full Pi listing is too large to read over RPC", () =>
+  Effect.gen(function* () {
+    const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+    const [currentFile, forkedFile] = [
+      piSessionPath(dir, "current.jsonl"),
+      piSessionPath(dir, "forked.jsonl"),
+    ];
+    const tree = yield* makeSessionTreeFake({
+      initialFile: currentFile,
+      forkFile: forkedFile,
+      header: { cwd: process.cwd() },
+      initialSessions: [
+        [
+          currentFile,
+          [
+            sessionMessage("u1", null, "user", 10),
+            sessionMessage("a1", "u1", "assistant", 15),
+            sessionMessage("u2", "a1", "user", 30),
+            sessionMessage("a2", "u2", "assistant", 35),
+          ],
+        ],
+      ],
+      persistFork: true,
+      oversizedFullListing: true,
+    });
+    const harness = yield* AdapterHarness.open(yield* makeFakePiAdapter(tree.fake), {
+      threadId: ThreadId.make("pi-rollback-large"),
+      providerSessionId: ProviderSessionId.make("pi-rollback-large"),
+      model: "default",
+      runtimePolicy: { runtimeMode: "full-access", interactionMode: "default", cwd: process.cwd() },
+    });
+    const thread = yield* harness.ensureThread();
+    const providerThread = thread.currentProviderThread();
+    const turns = [1, 2].map((ordinal): OrchestrationV2ProviderTurn => ({
+      id: ProviderTurnId.make(`turn-${ordinal}`),
+      providerThreadId: providerThread.id,
+      nodeId: NodeId.make(`node-${ordinal}`),
+      runAttemptId: null,
+      nativeTurnRef: piRef(`u${ordinal}`),
+      ordinal,
+      status: "completed",
+      startedAt: at(ordinal * 20 - 10),
+      completedAt: at(ordinal * 20),
+    }));
+    const restored = yield* thread.rollback(
+      {
+        type: "provider_turn",
+        checkpointId: CheckpointId.make("checkpoint"),
+        appRunOrdinal: 1,
+        providerTurn: turns[0]!,
+      },
+      turns,
+    );
+    assert.equal(restored.providerThread.nativeThreadRef?.nativeId, forkedFile);
+    assert.equal(restored.providerThread.nativeConversationHeadRef?.nativeId, "a1");
+    assert.deepEqual(
+      tree.sessions.get(tree.liveFile())?.map(({ id }) => id),
+      ["u1", "a1"],
     );
   }).pipe(Effect.scoped, Effect.provide(layerTest)),
 );

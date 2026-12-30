@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
+import { setUpdateEverythingRun } from "./updateEverythingRun";
 import { render, stubGlobal } from "../../../test/render";
 import { SidebarUpdatePill } from "./SidebarUpdatePill";
 import type { UpdateEverythingRow } from "./updateEverything.logic";
@@ -159,12 +161,76 @@ describe("SidebarUpdatePill update everything", () => {
         state: { ...offer, portableUpdate: "queued" },
       }));
       using _bridge = stubGlobal("desktopBridge", { checkForUpdate, downloadUpdate });
-      setup(idle);
+      setup(idle, { hasUpdates: true });
+
       await using screen = await render(<SidebarUpdatePill />);
       expect(checkForUpdate).not.toHaveBeenCalled();
+      expect(screen.container.querySelectorAll("button")).toHaveLength(1);
       await userEvent.click(screen.getByRole("button", { name: "Check, update & restart" }));
       expect(checkForUpdate).toHaveBeenCalledOnce();
       expect(downloadUpdate).toHaveBeenCalledTimes(scenario === "ready" ? 1 : 0);
+    },
+  );
+
+  it.each([false, true])(
+    "joins a background check once and rechecks remote activity before download (busy=%s)",
+    async (busy) => {
+      using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
+      const checking: DesktopUpdateState = {
+        ...nightlyUpdate([]),
+        appArch: "x64",
+        enabled: false,
+        status: "checking",
+        channel: "latest",
+        currentVersion: "1.0.0",
+        availableVersion: null,
+      };
+      const ready: DesktopUpdateState = {
+        ...checking,
+        status: "manual",
+        availableVersion: "1.0.1",
+        portableUpdate: "ready",
+      };
+      const check = Promise.withResolvers<{ checked: boolean; state: DesktopUpdateState }>();
+      const checkForUpdate = vi.fn(() => check.promise);
+      const downloadUpdate = vi.fn(async () => ({ accepted: true, completed: true, state: ready }));
+      using _bridge = stubGlobal("desktopBridge", { checkForUpdate, downloadUpdate });
+      setup(checking);
+      try {
+        await using screen = await render(
+          <AppAtomRegistryProvider>
+            <SidebarUpdatePill />
+            <SidebarUpdatePill />
+          </AppAtomRegistryProvider>,
+        );
+        const buttons = screen.container.querySelectorAll("button");
+        expect(buttons[0]?.getAttribute("aria-label")).toBe("Update & restart if available");
+        buttons[0]!.click();
+        buttons[1]!.click();
+        expect(checkForUpdate).toHaveBeenCalledOnce();
+        await vi.waitFor(() =>
+          expect(buttons[1]?.getAttribute("aria-label")).toBe("Checking for updates…"),
+        );
+        if (busy) {
+          setUpdateEverythingRun(() => ({
+            phase: "updating",
+            localVersion: null,
+            restartAt: null,
+            machines: [],
+          }));
+        }
+        check.resolve({ checked: true, state: ready });
+        await check.promise;
+        await vi.waitFor(() =>
+          expect(buttons[0]?.getAttribute("aria-label")).toBe(
+            busy ? "Server update in progress" : "Update & restart if available",
+          ),
+        );
+        expect(downloadUpdate).toHaveBeenCalledTimes(busy ? 0 : 1);
+      } finally {
+        check.resolve({ checked: false, state: checking });
+        setUpdateEverythingRun(() => null);
+      }
     },
   );
 
@@ -186,6 +252,7 @@ describe("SidebarUpdatePill update everything", () => {
 
   it("avoids an empty 0-machine table and disables Update when only skipped machines remain", async () => {
     setup(null, {
+      isElectron: false,
       hasUpdates: true,
       rows: [
         {

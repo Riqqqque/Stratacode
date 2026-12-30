@@ -113,8 +113,10 @@ import {
 import {
   claudeCompactionCutPoint,
   claudePreparedCompactionTail,
+  claudeTranscriptReader,
   CLAUDE_COMPACTION_TITLE,
   isUnusedClaudeCompaction,
+  readClaudeTranscriptText,
 } from "./claudePreparedCompaction.ts";
 
 const layerAdapterTest = AdapterHarness.testLayer();
@@ -2873,6 +2875,8 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const configDir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-root-" });
+      const workspace = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-new-workspace-" });
+      const cwd = yield* fileSystem.realPath(workspace);
       const sourceCursor = "aaaaaaaa-0000-4000-8000-000000000002";
       const projectDir = NodePath.join(configDir, "projects", "-old-workspace");
       yield* fileSystem.makeDirectory(projectDir, { recursive: true });
@@ -2913,6 +2917,7 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
       );
       const h = yield* makeClaudeHarness({
         environment: { CLAUDE_CONFIG_DIR: configDir },
+        runtimePolicy: { cwd },
         query: { onForkSession: realRunner.forkSession },
       });
       const now = yield* DateTime.now;
@@ -2966,7 +2971,7 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
       });
       assert.equal(h.claude.latestOptions()?.resume, forkedSessionId);
       assert.isUndefined(h.claude.latestOptions()?.sessionId);
-      assert.equal(h.claude.latestOptions()?.cwd, NodePath.resolve("/workspace"));
+      assert.equal(h.claude.latestOptions()?.cwd, cwd);
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 
@@ -2996,6 +3001,8 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
       ]
         .map((row) => encodeJsonString(row))
         .join("\n");
+    const isUnused = (text: string, interruptedCut?: string) =>
+      isUnusedClaudeCompaction(readClaudeTranscriptText(text).entries, interruptedCut);
     const unlabelled = { type: "queue-operation", operation: "enqueue", sessionId: "copy" };
     const command = {
       type: "user",
@@ -3003,31 +3010,66 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
       rowSource: "local",
       message: { role: "user", content: "<command-name>/compact</command-name>\n" },
     };
-    assert.isTrue(isUnusedClaudeCompaction(copy(unlabelled, command)));
-    assert.isTrue(isUnusedClaudeCompaction(copy(unlabelled, command), "s1"));
-    assert.isFalse(isUnusedClaudeCompaction(copy(unlabelled), "s1"));
-    assert.isFalse(isUnusedClaudeCompaction(copy(unlabelled, { ...command, forkedFrom: {} })));
-    assert.isFalse(isUnusedClaudeCompaction(copy(unlabelled, { ...command, sessionId: "other" })));
-    assert.isFalse(isUnusedClaudeCompaction(copy(unlabelled, command, unlabelled), "s1"));
-    assert.isFalse(isUnusedClaudeCompaction(copy(enqueue("/compact"), command, unlabelled)));
+    assert.isTrue(isUnused(copy(unlabelled, command)));
+    assert.isTrue(isUnused(copy(unlabelled, command), "s1"));
+    assert.isFalse(isUnused(copy(unlabelled), "s1"));
+    assert.isFalse(isUnused(copy(unlabelled, { ...command, forkedFrom: {} })));
+    assert.isFalse(isUnused(copy(unlabelled, { ...command, sessionId: "other" })));
+    assert.isFalse(isUnused(copy(unlabelled, command, unlabelled), "s1"));
+    assert.isFalse(isUnused(copy(enqueue("/compact"), command, unlabelled)));
 
     const notified = copy(enqueue(notification), enqueue("/compact"), system);
-    assert.isTrue(isUnusedClaudeCompaction(notified, "s1"));
+    assert.isTrue(isUnused(notified, "s1"));
     // Applying the copy still refuses it; only cleanup accepts the notification.
-    assert.isFalse(isUnusedClaudeCompaction(notified));
+    assert.isFalse(isUnused(notified));
     const prompt = `${notification}\nWhat causes this message?`;
-    assert.isFalse(isUnusedClaudeCompaction(copy(enqueue(prompt), enqueue("/compact")), "s1"));
+    assert.isFalse(isUnused(copy(enqueue(prompt), enqueue("/compact")), "s1"));
     assert.isFalse(
-      isUnusedClaudeCompaction(
+      isUnused(
         copy(enqueue(notification), enqueue("/compact"), system, enqueue(notification)),
         "s1",
       ),
     );
     // A notification copied from the source does not account for a new enqueue in the copy.
     const inherited = { ...system, uuid: "n0", forkedFrom: { messageUuid: "s0" } };
-    assert.isFalse(
-      isUnusedClaudeCompaction(copy(inherited, enqueue(notification), enqueue("/compact")), "s1"),
-    );
+    assert.isFalse(isUnused(copy(inherited, enqueue(notification), enqueue("/compact")), "s1"));
+  });
+
+  it("streams Claude transcripts across every byte split and preserves output after the cut", () => {
+    const result = {
+      type: "user",
+      uuid: "before",
+      toolUseResult: { backgroundTaskId: "task" },
+      message: { content: [{ type: "tool_result", tool_use_id: "call", content: "作業 🔧" }] },
+    };
+    const after = { ...result, uuid: "after" };
+    const bytes = Buffer.from(`\ufeff${encodeJsonString(result)}\r\n\n${encodeJsonString(after)}`);
+    const options = { keepAfter: "before", digest: true };
+    const expected = readClaudeTranscriptText(bytes.toString(), options);
+    assert.isTrue(expected.backgroundTasks);
+    assert.isFalse(expected.endsWithNewline);
+    assert.deepEqual(expected.entries, [
+      {
+        type: "user",
+        uuid: "before",
+        message: { content: [{ type: "tool_result", tool_use_id: "call" }] },
+      },
+      after,
+    ]);
+    for (let split = 0; split <= bytes.length; split++) {
+      const reader = claudeTranscriptReader(options);
+      reader.push(bytes.subarray(0, split));
+      reader.push(bytes.subarray(split));
+      assert.deepEqual(reader.end(), expected);
+    }
+  });
+
+  it("tolerates incomplete JSON only at the end of a live Claude transcript", () => {
+    const partial = '{"uuid":"ok"}\n{"uuid":';
+    assert.isUndefined(readClaudeTranscriptText(partial).entries);
+    assert.deepEqual(readClaudeTranscriptText(partial, { live: true }).entries, [{ uuid: "ok" }]);
+    assert.isUndefined(readClaudeTranscriptText(partial + "\n", { live: true }).entries);
+    assert.isUndefined(readClaudeTranscriptText("null", { live: true }).entries);
   });
 
   it("cuts compaction only where every tool call has its result and copies a self-contained tail", () => {
@@ -3065,8 +3107,10 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
       line("r2", "r1", "user", [res("tool-b")]),
       line("a2", "r2", "assistant", [{ type: "text", text: "Both ran" }], "end_turn"),
     ];
-    assert.equal(claudeCompactionCutPoint(parallel.join("\n")), "a0");
-    assert.equal(claudeCompactionCutPoint(finished.join("\n")), "a2");
+    const cutOf = (text: string) =>
+      claudeCompactionCutPoint(readClaudeTranscriptText(text, { live: true }).entries);
+    assert.equal(cutOf(parallel.join("\n")), "a0");
+    assert.equal(cutOf(finished.join("\n")), "a2");
 
     const copyAt = (cutPoint: string) => [
       { type: "user", uuid: "c0", parentUuid: null, sessionId: copySessionId },
@@ -3096,7 +3140,7 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
     const tail = (source: ReadonlyArray<string>, cutPoint: string, settledCursor?: string) =>
       claudePreparedCompactionTail({
         settledCursor,
-        source: source.join("\n"),
+        source: readClaudeTranscriptText(source.join("\n"), { keepAfter: cutPoint }).entries,
         copy: copyAt(cutPoint),
         sourceSessionId: sessionId,
         copySessionId,
@@ -3136,12 +3180,9 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
       (tail(source, "a0") ?? []).map((entry) => JSON.parse(entry).forkedFrom.messageUuid);
     assert.deepEqual(copied(branched), ["u1", "b1", "b2", "b3", "rd", "re", "rc", "a3"]);
     const [rd, re, rc] = branched.slice(6, 9);
-    assert.equal(claudeCompactionCutPoint([...branched.slice(0, 6), rc!].join("\n")), "a0");
-    assert.equal(
-      claudeCompactionCutPoint([...branched.slice(0, 6), rc!, rd!, re!].join("\n")),
-      "a0",
-    );
-    assert.equal(claudeCompactionCutPoint(branched.join("\n")), "a3");
+    assert.equal(cutOf([...branched.slice(0, 6), rc!].join("\n")), "a0");
+    assert.equal(cutOf([...branched.slice(0, 6), rc!, rd!, re!].join("\n")), "a0");
+    assert.equal(cutOf(branched.join("\n")), "a3");
     assert.deepEqual(
       copied([
         ...parallel.slice(0, 3),
@@ -4318,12 +4359,19 @@ describe("ClaudeAdapter skills, steering & model/selection updates", () => {
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "claude-program-" });
-      const link = NodePath.join(root, "claude");
+      const windows = NodePath.sep === "\\";
+      const alias = NodePath.join(root, windows ? "current" : "claude");
+      const link = windows ? NodePath.join(alias, "claude.exe") : alias;
       const install = (version: string) => {
-        const file = NodePath.join(root, version);
+        const target = NodePath.join(root, version);
+        // A directory junction changes the executable's real path without requiring
+        // permission to create a Windows file symlink.
+        if (windows) NodeFS.mkdirSync(target);
+        const file = windows ? NodePath.join(target, "claude.exe") : target;
         NodeFS.writeFileSync(file, "#!/bin/sh\n", { mode: 0o755 });
-        NodeFS.rmSync(link, { force: true });
-        NodeFS.symlinkSync(file, link);
+        if (NodeFS.existsSync(alias)) NodeFS.unlinkSync(alias);
+        NodeFS.symlinkSync(target, alias, windows ? "junction" : "file");
+        assert.equal(NodeFS.realpathSync(link), NodeFS.realpathSync(file));
       };
       install("1.0.0");
 

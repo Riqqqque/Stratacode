@@ -2,17 +2,76 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import * as LaunchedChild from "./launchedChild.ts";
 import * as NonBlockingSpawner from "./NonBlockingSpawner.ts";
 
 const hostPath = process.env.PATH;
 
 const wrapped = NonBlockingSpawner.layer.pipe(Layer.provideMerge(NodeServices.layer));
+
+// Exercise the queue on every host, including those without the Linux env trampoline.
+it.live.each([0, 1, 2, 3, 4, 5, 6, 7])(
+  "retires waiting checks without freeing busy slots (cancellation mask %i)",
+  (mask) => {
+    const releaseA = Promise.withResolvers<void>();
+    const releaseB = Promise.withResolvers<void>();
+    const probes: string[] = [];
+    const start = (directory: string, name: string) =>
+      NonBlockingSpawner.checkPathAccess(directory, name, 0).pipe(
+        Effect.forkChild({ startImmediately: true }),
+      );
+    return Effect.gen(function* () {
+      const a = yield* start("a", "a1");
+      const b = yield* start("b", "b1");
+      const a2 = yield* start("a", "a2");
+      const c1 = yield* start("c", "c1");
+      const c2 = yield* start("c", "c2");
+      const d = yield* start("d", "d1");
+      if (mask & 1) yield* Fiber.interrupt(a2);
+      if (mask & 2) yield* Fiber.interrupt(c1);
+      if (mask & 4) yield* Fiber.interrupt(c2);
+      yield* Fiber.interrupt(a);
+      yield* Fiber.interrupt(b);
+      expect(probes).toEqual(["a1", "b1"]);
+      releaseB.resolve();
+      yield* Fiber.join(d);
+      if (!(mask & 2)) yield* Fiber.join(c1);
+      if (!(mask & 4)) yield* Fiber.join(c2);
+      // The promoted c2 enters the global queue behind d. The a directory stays busy.
+      const expected = ["a1", "b1"];
+      if (!(mask & 2)) expected.push("c1");
+      expected.push("d1");
+      if (!(mask & 4)) expected.push("c2");
+      expect(probes).toEqual(expected);
+      releaseA.resolve();
+      if (!(mask & 1)) {
+        yield* Fiber.join(a2);
+        expected.push("a2");
+      }
+      yield* Fiber.join(yield* start("a", "a3"));
+      expect(probes).toEqual([...expected, "a3"]);
+    }).pipe(
+      Effect.provideService(NonBlockingSpawner.AccessProbe, async (target) => {
+        probes.push(target.toString());
+        if (target === "a1") await releaseA.promise;
+        if (target === "b1") await releaseB.promise;
+      }),
+      Effect.ensuring(
+        Effect.sync(() => {
+          releaseA.resolve();
+          releaseB.resolve();
+        }),
+      ),
+    );
+  },
+);
 
 /** What a caller sees of a command: its output, or the error of a spawn that failed. */
 const outcome = (command: ChildProcess.Command) =>
@@ -175,6 +234,183 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("NonBlockingSpa
       expect(received.map((command) => [command.command, command.options.cwd])).toEqual(
         Array.from({ length: 6 }, () => ["/usr/bin/env", undefined]),
       );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live(
+    "drops queued path checks on interruption while keeping running slots until access settles",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const root = yield* fileSystem.realPath(yield* fileSystem.makeTempDirectoryScoped());
+        const hungA = `${root}/hung-a`;
+        const hungB = `${root}/hung-b`;
+        const hungC = `${root}/hung-c`;
+        const queuedD = `${root}/queued-d`;
+        const healthy = `${root}/healthy`;
+        for (const dir of [hungA, hungB, hungC, queuedD, healthy]) {
+          yield* fileSystem.makeDirectory(dir);
+        }
+        const skippedInterpreter = `${root}/skipped-interpreter`;
+        const hungBScript = `${hungB}/script`;
+        yield* fileSystem.writeFileString(hungBScript, `#!${skippedInterpreter}\n`);
+        yield* fileSystem.chmod(hungBScript, 0o755);
+
+        const startedA = Promise.withResolvers<void>();
+        const startedB = Promise.withResolvers<void>();
+        const releaseA = Promise.withResolvers<void>();
+        const releaseB = Promise.withResolvers<void>();
+        const probed: Array<string> = [];
+        const defaultAccess = NonBlockingSpawner.AccessProbe.defaultValue();
+        let blockedFirstA = false;
+
+        const probe: typeof defaultAccess = async (target, mode) => {
+          const targetPath = target.toString();
+          probed.push(targetPath);
+          if (targetPath === hungA && !blockedFirstA) {
+            blockedFirstA = true;
+            startedA.resolve();
+            await releaseA.promise;
+          } else if (targetPath === hungBScript) {
+            startedB.resolve();
+            await releaseB.promise;
+          }
+          return defaultAccess(target, mode);
+        };
+
+        const runTrue = (cwd: string) =>
+          ChildProcessSpawner.ChildProcessSpawner.use((spawner) =>
+            spawner.exitCode(ChildProcess.make("true", [], { cwd })),
+          );
+        const runHungBScript = ChildProcessSpawner.ChildProcessSpawner.use((spawner) =>
+          spawner.exitCode(ChildProcess.make(hungBScript, [])),
+        );
+
+        yield* Effect.gen(function* () {
+          // Saturate both CHECK_LIMIT slots: one F_OK cwd check and one X_OK shebang script check.
+          const runningA = yield* runTrue(hungA).pipe(Effect.forkChild({ startImmediately: true }));
+          const runningB = yield* runHungBScript.pipe(Effect.forkChild({ startImmediately: true }));
+          yield* Effect.promise(() => Promise.all([startedA.promise, startedB.promise]));
+
+          // Queue callers behind a running directory and in the global wait queue, then interrupt them.
+          const queuedSameDirCancelled = yield* runTrue(hungA).pipe(
+            Effect.forkChild({ startImmediately: true }),
+          );
+          const queuedSameDirLive = yield* runTrue(hungA).pipe(
+            Effect.forkChild({ startImmediately: true }),
+          );
+          const queuedOtherDir = yield* runTrue(hungC).pipe(
+            Effect.forkChild({ startImmediately: true }),
+          );
+          // Also queue two callers for queuedD and interrupt only the first so the second must be promoted.
+          const queuedDFirst = yield* runTrue(queuedD).pipe(
+            Effect.forkChild({ startImmediately: true }),
+          );
+          const queuedDSecond = yield* runTrue(queuedD).pipe(
+            Effect.forkChild({ startImmediately: true }),
+          );
+          const healthyFiber = yield* runTrue(healthy).pipe(
+            Effect.forkChild({ startImmediately: true }),
+          );
+
+          yield* Fiber.interrupt(queuedSameDirCancelled);
+          yield* Fiber.interrupt(queuedOtherDir);
+          yield* Fiber.interrupt(queuedDFirst);
+
+          // Interrupting in-flight checks must not free their slots before the underlying access settles.
+          yield* Fiber.interrupt(runningA);
+          yield* Fiber.interrupt(runningB);
+          expect(probed).not.toContain(healthy);
+          expect(probed).not.toContain(queuedD);
+
+          // Releasing only B frees one global slot while A still holds its directory lock.
+          releaseB.resolve();
+          expect(yield* Fiber.join(healthyFiber)).toBe(0);
+          expect(yield* Fiber.join(queuedDSecond)).toBe(0);
+          expect(probed.filter((path) => path === hungA)).toHaveLength(1);
+          expect(probed).not.toContain(skippedInterpreter);
+
+          releaseA.resolve();
+          expect(yield* Fiber.join(queuedSameDirLive)).toBe(0);
+
+          expect(probed.filter((path) => path === hungA)).toHaveLength(2);
+          expect(probed.filter((path) => path === hungBScript)).toHaveLength(1);
+          expect(probed.filter((path) => path === hungC)).toHaveLength(0);
+          expect(probed.filter((path) => path === queuedD)).toHaveLength(1);
+          expect(probed).not.toContain(skippedInterpreter);
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              releaseA.resolve();
+              releaseB.resolve();
+            }),
+          ),
+          Effect.provideService(NonBlockingSpawner.AccessProbe, probe),
+          Effect.provide(wrapped),
+        );
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.live("cancels a killed launch only until the native spawn begins", () =>
+    Effect.gen(function* () {
+      const native = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const launched = Promise.withResolvers<void>();
+      const acknowledge = Promise.withResolvers<void>();
+      const checking = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      let launches = 0;
+      // The process runs before the launcher reports its pid.
+      const delayed = ChildProcessSpawner.make((command) =>
+        Effect.tap(native.spawn(command), () => {
+          launches++;
+          launched.resolve();
+          return Effect.promise(() => acknowledge.promise);
+        }),
+      );
+      const start = Effect.fnUntraced(
+        function* (cwd: string | undefined) {
+          const launch = LaunchedChild.makeLaunch(yield* ChildProcessSpawner.ChildProcessSpawner);
+          const child = launch("sleep", ["60"], { cwd, stdio: ["ignore", "ignore", "ignore"] });
+          const exit = new Promise<NodeJS.Signals | null>((resolve) => {
+            child.once("exit", (_code: number | null, signal: NodeJS.Signals | null) =>
+              resolve(signal),
+            );
+          });
+          return { child, exit };
+        },
+        Effect.provide(
+          Layer.fresh(NonBlockingSpawner.layer).pipe(
+            Layer.provide(Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, delayed)),
+          ),
+        ),
+      );
+
+      const started = yield* start(undefined);
+      yield* Effect.promise(() => launched.promise);
+      started.child.kill("SIGKILL");
+      acknowledge.resolve();
+      expect(yield* Effect.promise(() => started.exit)).toBe("SIGKILL");
+      expect(started.child.pid).toBeGreaterThan(0);
+
+      // A path check that hangs in the root keeps the next launch there waiting.
+      const hung = yield* ChildProcessSpawner.ChildProcessSpawner.use((spawner) =>
+        spawner.exitCode(ChildProcess.make("true", [], { cwd: "/" })),
+      ).pipe(
+        Effect.provideService(NonBlockingSpawner.AccessProbe, () => {
+          checking.resolve();
+          return release.promise;
+        }),
+        Effect.provide(wrapped),
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* Effect.promise(() => checking.promise);
+      const waiting = yield* start("/");
+      waiting.child.kill("SIGTERM");
+      expect(yield* Effect.promise(() => waiting.exit)).toBe("SIGTERM");
+      expect(waiting.child.pid).toBeUndefined();
+      expect(launches).toBe(1);
+      release.resolve();
+      yield* Fiber.interrupt(hung);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

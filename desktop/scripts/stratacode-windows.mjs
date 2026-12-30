@@ -10,7 +10,7 @@ if (!kit || !work) throw Error("Pass the toolkit and a new empty staging path");
 const requireKit = NodeModule.createRequire(NodePath.resolve(kit, "package.json"));
 const asar = requireKit("@electron/asar");
 const { rcedit } = requireKit("rcedit");
-const version = process.env.APP_VERSION || "0.5.12";
+const version = process.env.APP_VERSION || "0.5.13";
 // The optional Cursor SDK is installed by its users, outside public distributions.
 const publicBuild = process.env.STRATACODE_PUBLIC_BUILD === "1";
 const includeRuntime = (file) => !publicBuild || !file.split(NodePath.sep).includes("@cursor");
@@ -19,10 +19,17 @@ const electron = NodePath.join(root, "apps/desktop/node_modules/electron/dist");
 const icon = NodePath.join(root, "apps/web/public/favicon.ico");
 const output = NodePath.resolve(work, "Stratacode");
 const resources = NodePath.join(output, "resources");
-const hashes = {
-  app: "B5C3DB6EAD2C3F00899D4800BF0EB403747B8FD26005C1985045379ABC18AA60",
-  server: "77FD35A174E380B1E7EAF5942CACEE935F0BCB6D7F67991C1CD1A7F6DA9884A0",
-};
+// A previous public build contains the same pinned dependencies without the optional SDK.
+const usePublicBase = publicBuild && process.env.STRATACODE_PUBLIC_BASE === "0.5.12";
+const hashes = usePublicBase
+  ? {
+      app: "DCB1130CB611B6D77BCD0226E43D919868980296EE5FD3237D595885FD206107",
+      server: "67B4A019BF1A6C76D84809B0F5BB07DCE8959F9362315A44DEE6A43FE04376CA",
+    }
+  : {
+      app: "B5C3DB6EAD2C3F00899D4800BF0EB403747B8FD26005C1985045379ABC18AA60",
+      server: "77FD35A174E380B1E7EAF5942CACEE935F0BCB6D7F67991C1CD1A7F6DA9884A0",
+    };
 function copy(from, to, filter = () => true) {
   NodeFS.cpSync(from, to, {
     recursive: true,
@@ -41,7 +48,29 @@ copy(
   (f) => !["default_app.asar", "electron.exe"].includes(NodePath.basename(f)),
 );
 // Existing Windows shortcuts reference this standalone icon across upgrades.
+// Existing Windows updaters check the previous top-level filenames before swapping.
 copy(icon, NodePath.join(output, "Stratacode-Contour-036.ico"));
+// v0.5.12 checks every existing top-level directory and skips empty ZIP entries.
+for (const folder of [
+  "NVIDIA Corporation/umdlogs",
+  "%PROGRAMDATA%/NVIDIA Corporation/NVIDIA App/UXD",
+]) {
+  const dir = NodePath.join(output, folder);
+  NodeFS.mkdirSync(dir, { recursive: true });
+  NodeFS.writeFileSync(
+    NodePath.join(dir, "Stratacode-Update.txt"),
+    "Windows graphics drivers can create logs here. Stratacode reserves this directory for compatibility with older updaters.\r\n",
+  );
+}
+copy(
+  NodePath.join(root, "apps/server/brave-extension"),
+  NodePath.join(resources, "brave-extension"),
+);
+const iconId = NodeCrypto.createHash("sha256")
+  .update(NodeFS.readFileSync(icon))
+  .digest("hex")
+  .slice(0, 16);
+copy(icon, NodePath.join(resources, "Stratacode-" + iconId + ".ico"));
 const exe = NodePath.join(output, "Stratacode.exe");
 NodeFS.copyFileSync(NodePath.join(electron, "electron.exe"), exe);
 await rcedit(exe, {
@@ -61,7 +90,7 @@ for (const [name, hash] of Object.entries(hashes)) {
   const digest = NodeCrypto.createHash("sha256");
   for await (const data of NodeFS.createReadStream(archive)) digest.update(data);
   if (digest.digest("hex").toUpperCase() !== hash)
-    throw Error("Runtime mismatch. Expected Windows x64 v0.1.17");
+    throw Error("Runtime mismatch. Check the selected Windows x64 base package.");
   const dir = NodePath.resolve(work, name);
   for (const entry of asar.listPackage(archive)) {
     const rel = entry.slice(1);
@@ -104,7 +133,7 @@ for (const [name, hash] of Object.entries(hashes)) {
     unpack: "*.{node,dll,exe}",
   });
 }
-for (const part of ["resource-monitor", "node_modules"])
+for (const part of usePublicBase ? ["resource-monitor"] : ["resource-monitor", "node_modules"])
   copy(NodePath.join(source, part), NodePath.join(resources, part), includeRuntime);
 if (publicBuild)
   copy(

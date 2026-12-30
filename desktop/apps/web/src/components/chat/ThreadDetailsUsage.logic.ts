@@ -1,5 +1,6 @@
 import {
   EnvironmentId,
+  type OrchestrationV2ProviderTurn,
   type ProviderInstanceId,
   type ServerProvider,
   type ServerProviderUsageLimits,
@@ -124,4 +125,59 @@ export function poolSources(window: Pick<LimitPoolWindow, "members">) {
   );
   const signedIn = window.members.some(({ account }) => account.environments.length > 0);
   return { hubs: [...new Set(hubs)], signedIn };
+}
+
+type AgentTurn = Pick<
+  OrchestrationV2ProviderTurn,
+  "id" | "status" | "model" | "turnTokenUsage" | "completedAt"
+>;
+
+// A thread's loaded history may be paged. Never mix the live context snapshot,
+// the parent's provider ledger or the latest-turn row into the agent totals.
+export function openRouterAgentUsage(turns: readonly AgentTurn[]) {
+  const completed = new Map<string, AgentTurn>();
+  for (const turn of turns) {
+    if (turn.status === "completed" && turn.model?.startsWith("openrouter/")) {
+      completed.set(turn.id, turn);
+    }
+  }
+  if (!completed.size) return null;
+  let input = 0;
+  let cached: number | null = 0;
+  let output = 0;
+  let requests: number | null = 0;
+  let usd: number | null = 0;
+  let counted = 0;
+  let latest: AgentTurn | undefined;
+  for (const turn of completed.values()) {
+    if (
+      !latest ||
+      (turn.completedAt?.epochMilliseconds ?? 0) >= (latest.completedAt?.epochMilliseconds ?? 0)
+    )
+      latest = turn;
+    const usage = turn.turnTokenUsage;
+    if (usage?.usageStatus !== "complete") continue;
+    counted++;
+    input += usage.inputTokens;
+    output += usage.outputTokens;
+    cached =
+      cached !== null &&
+      usage.cachedInputTokens !== undefined &&
+      usage.cachedInputTokens <= usage.inputTokens
+        ? cached + usage.cachedInputTokens
+        : null;
+    requests =
+      requests !== null && usage.requestCount !== undefined ? requests + usage.requestCount : null;
+    usd = usd !== null && usage.providerCostUsd !== undefined ? usd + usage.providerCostUsd : null;
+  }
+  const complete = counted === completed.size;
+  return {
+    turns: completed.size,
+    latest,
+    input: complete ? input : null,
+    cached: complete ? cached : null,
+    output: complete ? output : null,
+    requests: complete ? requests : null,
+    usd: complete ? usd : null,
+  };
 }

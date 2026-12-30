@@ -69,6 +69,14 @@ export async function runCliCommand() {
   } else {
     enableCliCompileCache();
     // Windows desktop launches without stdin; attach before reading, except on fast paths using pipes.
+    if (process.platform === "win32" && process.argv.includes("--bootstrap-fd")) {
+      try {
+        const { startBraveBridge } = await import("./preview/BraveBridge.ts");
+        startBraveBridge();
+      } catch {
+        console.warn("Stratacode Brave companion unavailable. Continuing without browser sharing.");
+      }
+    }
     const { attachConsoleStdin } = await import("./cli/consoleStdin.ts");
     attachConsoleStdin();
     const importStart = performance.now();

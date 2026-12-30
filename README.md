@@ -4,7 +4,7 @@
 
 <p align="center">
 <a href="https://github.com/Riqqqque/Stratacode/releases/latest/download/Stratacode-Setup.exe"><img alt="Install for Windows x64" src="https://img.shields.io/badge/Windows_x64-Download-86efdc?style=for-the-badge&labelColor=172329"></a>
-<a href="https://github.com/Riqqqque/Stratacode/releases/latest/download/Stratacode-Android.apk"><img alt="Download signed Android APK" src="https://img.shields.io/badge/Android_9%2B-Signed_APK-86efdc?style=for-the-badge&labelColor=172329"></a>
+<a href="https://github.com/Riqqqque/Stratacode/releases/download/v0.5.12/Stratacode-Android.apk"><img alt="Download signed Android APK" src="https://img.shields.io/badge/Android_9%2B-Signed_APK-86efdc?style=for-the-badge&labelColor=172329"></a>
 </p>
 
 <p align="center"><a href="https://github.com/Riqqqque/Stratacode/wiki"><strong>Read the handbook</strong></a> · <a href="https://github.com/Riqqqque/Stratacode/wiki/Quickstart">First project</a> · <a href="https://github.com/Riqqqque/Stratacode/wiki/Commands">Commands</a> · <a href="https://github.com/Riqqqque/Stratacode/releases/latest">Release notes &amp; checksums</a></p>
@@ -27,7 +27,7 @@ Try this first in a trusted project.
 
 Starting with Windows v0.5.12, choose **Update & restart** in the sidebar when a release is available. Finish terminal commands first. Stratacode checks the download and restarts if the workspace is idle. If you see **Update ready**, finish your work, quit Stratacode from the tray and reopen it. Older versions can use the [Windows installer](https://github.com/Riqqqque/Stratacode/releases/latest/download/Stratacode-Setup.exe) to get this button.
 
-On Android, open the [latest signed APK](https://github.com/Riqqqque/Stratacode/releases/latest/download/Stratacode-Android.apk) and approve the system update prompt. You can install it over a previous signed release.
+On Android, open the [latest signed APK](https://github.com/Riqqqque/Stratacode/releases/download/v0.5.12/Stratacode-Android.apk) and approve the system update prompt. The latest Android companion is 0.5.12. Use this link if the phone reports that it cannot find an update during a Windows-only release.
 
 ## A second opinion, or a second implementation?
 

@@ -1,0 +1,151 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  width: 336px;
+  margin: 0;
+  background: #17181b;
+  color: #f0f2f6;
+  font:
+    13px/1.45 "Segoe UI",
+    system-ui,
+    sans-serif;
+  color-scheme: dark;
+}
+header,
+.row,
+li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+header,
+main,
+section {
+  padding: 14px 17px;
+}
+header,
+section {
+  background: #1d1f23;
+}
+header {
+  border-bottom: 1px solid #303237;
+}
+section {
+  border-top: 1px solid #303237;
+}
+#status {
+  color: #cdcfda;
+  font-size: 12px;
+}
+#status::before {
+  content: "";
+  display: inline-block;
+  margin: 0 7px 1px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #8b8e97;
+}
+#status.online::before {
+  background: #68e3bb;
+}
+h1,
+h2 {
+  margin: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+p,
+small {
+  margin: 6px 0 0;
+  color: #b0b4bd;
+  font-size: 12px;
+}
+label {
+  display: block;
+  margin: 14px 0 5px;
+}
+input,
+button {
+  border: 1px solid #3b3e47;
+  border-radius: 8px;
+  padding: 8px 12px;
+  font: inherit;
+}
+input {
+  flex: 1;
+  min-width: 0;
+  font-family: monospace;
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  background: #111216;
+}
+button {
+  background: #31343b;
+  cursor: pointer;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: filter 150ms;
+}
+button:hover {
+  filter: brightness(1.15);
+}
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+:focus-visible {
+  outline: 2px solid #9cbaff;
+  outline-offset: 2px;
+}
+#share {
+  background: #c6d5ff;
+  color: #111726;
+  border-color: transparent;
+}
+#allowAlways {
+  width: 100%;
+  background: #c6d5ff;
+  color: #111726;
+  margin-top: 14px;
+}
+#always {
+  padding-bottom: 14px;
+  border-bottom: 1px solid #35363a;
+}
+#allTabs,
+#stopAll {
+  width: 100%;
+  margin-top: 12px;
+}
+#stopAll {
+  color: #ffc3bd;
+}
+#origin {
+  overflow-wrap: anywhere;
+}
+#error {
+  color: #ffb0a9;
+}
+#error:empty {
+  display: none;
+}
+ul {
+  margin: 0;
+  padding: 0;
+}
+li {
+  padding: 10px 0;
+}
+li + li {
+  border-top: 1px solid #35363a;
+}
+li div {
+  overflow-wrap: anywhere;
+}
+small {
+  display: block;
+  margin: 2px 0 0;
+}

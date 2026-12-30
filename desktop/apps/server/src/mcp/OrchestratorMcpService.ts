@@ -1,4 +1,6 @@
 import { graphemeSegmenter } from "../utils/graphemePrefix.ts";
+import { ServerConfig } from "../config.ts";
+import { acceptsWorkerTarget, isAstra } from "../provider/astraWorkers.ts";
 
 import {
   CommandId,
@@ -158,6 +160,7 @@ import {
   runtimeModeRank,
   taskPrompt,
 } from "./delegatedTaskModes.ts";
+import { makeResearchIndex, researchHint } from "./delegationResearch.ts";
 import {
   assertSendableThread,
   DEFAULT_WAIT_TIMEOUT_MS,
@@ -1608,6 +1611,9 @@ const make = Effect.gen(function* () {
   const digest = yield* Digest.Digest;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
+  const localAstraWorkers = Option.getOrUndefined(
+    yield* Effect.serviceOption(ServerConfig),
+  )?.localAstraWorkers;
   const providerAdapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
   const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
   const projects = yield* ProjectService.ProjectService;
@@ -1989,6 +1995,7 @@ const make = Effect.gen(function* () {
   });
 
   const resolveTarget = Effect.fn("OrchestratorMcpService.resolveTarget")(function* (input: {
+    readonly astraWorker?: boolean;
     readonly parent: Pick<OrchestrationV2ThreadProjection, "thread">;
     readonly target: OrchestratorMcpTarget | undefined;
     readonly providers: ReadonlyArray<ServerProvider>;
@@ -2076,6 +2083,12 @@ const make = Effect.gen(function* () {
     }
 
     const inheritedSelection = input.parent.thread.modelSelection;
+    if (input.astraWorker && !acceptsWorkerTarget(provider, input.target)) {
+      return yield* failure(
+        "model_unavailable",
+        "This Astra worker needs the exact standard DeepSeek Flash model on a ready OpenCode Go account. Keep the task on Astra. No alternative API was selected.",
+      );
+    }
     const requestedModel = input.target?.model;
     if (
       instanceId.startsWith(OPENROUTER_CHAT_PREFIX) &&
@@ -2169,6 +2182,7 @@ const make = Effect.gen(function* () {
 
   const requestKey = (clientRequestId: string | undefined): Effect.Effect<string> =>
     clientRequestId === undefined ? random.uuidV4() : Effect.succeed(clientRequestId);
+  const reserveResearch = makeResearchIndex();
 
   const taskNotFound = Effect.fn("OrchestratorMcpService.taskNotFound")(function* (
     scope: McpThreadInvocationScope,
@@ -3086,6 +3100,7 @@ const make = Effect.gen(function* () {
             while (true) {
               const projection = yield* threadManagement
                 .getThreadRecords(threadId, ["runs", "turnItems"], {
+                  runIds: [runId],
                   turnItemTypes: ["secret_request"],
                   messageRoles: [],
                 })
@@ -3447,6 +3462,13 @@ const make = Effect.gen(function* () {
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
       const target = yield* resolveTargetRechecking({
+        astraWorker:
+          !!localAstraWorkers &&
+          !isRetryOfAcceptedDelegation &&
+          isAstra(parentRun.modelSelection.model) &&
+          providers.some(
+            (p) => p.instanceId === parentRun.providerInstanceId && p.driver === "codex",
+          ),
         parent,
         target: input.target,
         providers,
@@ -3553,6 +3575,38 @@ const make = Effect.gen(function* () {
           // ThreadManagementService.dispatch is the chokepoint for this command
           // type's own enablement check, using the same command id and its
           // receipt-replay exemption, so no separate assert runs here.
+          const reservation = isRetryOfAcceptedDelegation
+            ? undefined
+            : reserveResearch(
+                JSON.stringify([
+                  parent.thread.projectId,
+                  parent.thread.id,
+                  parentRun.id,
+                  parent.thread.worktreePath,
+                  target.modelSelection.instanceId,
+                  runtimeMode,
+                  interactionMode,
+                ]),
+                commandId,
+                input,
+              );
+          const related = reservation?.ids.length
+            ? yield* loadTasks(parent.thread.id, reservation.ids).pipe(
+                Effect.orElseSucceed(() => []),
+              )
+            : [];
+          const hint = researchHint(
+            reservation?.concurrent ?? false,
+            related.filter(
+              (task) =>
+                task.threadId === parent.thread.id &&
+                task.runId === parentRun.id &&
+                task.origin === "app_owned" &&
+                task.providerInstanceId === target.modelSelection.instanceId &&
+                task.remoteChild === undefined,
+            ),
+          );
+          const brief = taskPrompt(input);
           const result = yield* threadManagement
             .dispatch({
               type: "delegated_task.request",
@@ -3562,7 +3616,8 @@ const make = Effect.gen(function* () {
               parentThreadId: scope.thread.threadId,
               parentRunId: parentRun.id,
               parentNodeId,
-              task: taskPrompt(input),
+              task:
+                hint && brief.length + hint.length + 2 <= 120_000 ? brief + "\n\n" + hint : brief,
               ...(title === undefined ? {} : { title }),
               modelSelection: target.modelSelection,
               runtimeMode,
@@ -3574,6 +3629,7 @@ const make = Effect.gen(function* () {
               completionWake: input.mode === "wait" ? "settled_only" : "always",
             })
             .pipe(
+              Effect.tapError(() => Effect.sync(() => reservation?.failed())),
               Effect.mapError((error) =>
                 error._tag === "ThreadManagementProviderInstanceDisabledError"
                   ? threadManagementFailure(error)
@@ -3589,12 +3645,14 @@ const make = Effect.gen(function* () {
               stored.event.payload.origin === "app_owned",
           );
           if (taskEvent?.event.type !== "subagent.updated") {
+            reservation?.failed();
             return yield* failure(
               "orchestration_error",
               "Delegated task command did not produce a task projection.",
             );
           }
           const taskId = taskEvent.event.payload.id;
+          reservation?.accepted(taskId);
           const childThreadId = taskEvent.event.payload.childThreadId;
           const childRunEvent = result.storedEvents.find(
             (stored) =>
@@ -4444,7 +4502,9 @@ const make = Effect.gen(function* () {
       // A child waiting on a question or approval needs an answer, not a wake.
       const childRequests = ownedTask
         ? (yield* threadManagement
-            .getThreadRecords(input.threadId, ["runtimeRequests"])
+            .getThreadRecords(input.threadId, ["runtimeRequests"], {
+              runtimeRequestStatuses: ["pending"],
+            })
             .pipe(Effect.mapError(threadManagementFailure))).runtimeRequests
         : [];
       const wakesCaller =

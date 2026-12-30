@@ -325,6 +325,7 @@ interface ActivePiTurn {
   readonly usage: {
     messages: number;
     counted: number;
+    reportedUsd: number | undefined;
     input: number;
     cacheRead: number;
     cacheWrite: number;
@@ -973,11 +974,29 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
         };
       };
 
-      const addMessageUsage = (turn: ActivePiTurn, usage: unknown) => {
+      const addMessageUsage = (
+        turn: ActivePiTurn,
+        usage: unknown,
+        provider: string | undefined,
+      ) => {
         const input = nonNegativeInteger(usage, "input");
         const output = nonNegativeInteger(usage, "output");
         turn.usage.messages += 1;
         if (input === undefined || output === undefined) return;
+        // Pi can estimate costs from model metadata. Never mix these with billed responses.
+        const cost = recordField(usage, "cost");
+        const total = recordNumber(cost, "total");
+        if (
+          provider === "openrouter" &&
+          recordField(cost, "totalFromProvider") === true &&
+          total !== undefined &&
+          total >= 0 &&
+          turn.usage.reportedUsd !== undefined
+        ) {
+          turn.usage.reportedUsd += total;
+        } else {
+          turn.usage.reportedUsd = undefined;
+        }
         turn.usage.counted += 1;
         turn.usage.input += input;
         turn.usage.cacheRead += nonNegativeInteger(usage, "cacheRead") ?? 0;
@@ -997,10 +1016,14 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
             hasSubagents: turn.usedSubagents,
           };
         }
+        const complete = status === "completed" && usage.counted === usage.messages;
         return {
           usageScope: "main_agent",
-          usageStatus:
-            status === "completed" && usage.counted === usage.messages ? "complete" : "partial",
+          usageStatus: complete ? "complete" : "partial",
+          ...(complete ? { requestCount: usage.counted } : {}),
+          ...(complete && Number.isFinite(usage.reportedUsd) && usage.reportedUsd !== undefined
+            ? { providerCostUsd: usage.reportedUsd }
+            : {}),
           inputTokens: usage.input + usage.cacheRead + usage.cacheWrite,
           cachedInputTokens: usage.cacheRead,
           cacheCreationTokens: usage.cacheWrite,
@@ -1305,21 +1328,44 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
           item: PiStreamItemState,
           streaming: boolean,
         ) {
+          const firstPublication = !item.published;
           item.published = true;
           const emittedAt = yield* DateTime.now;
           const base = baseItemFields(turn, item.nativeItemId, item.startedAt, emittedAt);
-          yield* emitItemNode(
-            turn,
-            item.nativeItemId,
-            item.kind,
-            streaming ? "running" : "completed",
-            item.startedAt,
-            streaming ? null : emittedAt,
-          );
+          // A running node never changes between flushes, and each re-emit costs a stored-node check.
+          if (firstPublication || !streaming) {
+            yield* emitItemNode(
+              turn,
+              item.nativeItemId,
+              item.kind,
+              streaming ? "running" : "completed",
+              item.startedAt,
+              streaming ? null : emittedAt,
+            );
+          }
           if (item.kind === "assistant_message") {
             const messageId = idAllocator.derive.messageFromProviderItem({
               driver: PI_PROVIDER,
               nativeItemId: item.nativeItemId,
+            });
+            // Message before its turn item lets the wire fuse both into one text delta.
+            yield* emit({
+              type: "message.updated",
+              driver: PI_PROVIDER,
+              message: {
+                id: messageId,
+                threadId: turn.turnInput.threadId,
+                runId: turn.turnInput.runId,
+                nodeId: base.nodeId,
+                role: "assistant",
+                text: item.text,
+                attachments: [],
+                streaming,
+                createdBy: "agent",
+                creationSource: "provider",
+                createdAt: item.startedAt,
+                updatedAt: emittedAt,
+              },
             });
             yield* emit({
               type: "turn_item.updated",
@@ -1333,27 +1379,6 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
                 messageId,
                 text: item.text,
                 streaming,
-              },
-            });
-            yield* emit({
-              type: "message.updated",
-              driver: PI_PROVIDER,
-              message: {
-                id: messageId,
-                threadId: turn.turnInput.threadId,
-                runId: turn.turnInput.runId,
-                nodeId: idAllocator.derive.nodeFromProviderItem({
-                  driver: PI_PROVIDER,
-                  nativeItemId: item.nativeItemId,
-                }),
-                role: "assistant",
-                text: item.text,
-                attachments: [],
-                streaming,
-                createdBy: "agent",
-                creationSource: "provider",
-                createdAt: item.startedAt,
-                updatedAt: emittedAt,
               },
             });
             return;
@@ -2622,7 +2647,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
                 class: "provider_error",
               });
             }
-            addMessageUsage(turn, recordField(message, "usage"));
+            addMessageUsage(turn, recordField(message, "usage"), reportedProvider);
             // Some providers stream zero usage and report it only on the finished message, whose
             // totalTokens is the context Pi compares to its compaction point.
             if (yield* backgroundCompactionEnabled) {
@@ -3223,7 +3248,9 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
                 : yield* piForkEntry(
                     boundary,
                     providerThreadCreatedAt,
-                    forkConnection.request({ type: "get_entries" }),
+                    forkConnection
+                      .request({ type: "get_entries" })
+                      .pipe(Effect.map(piSessionListing)),
                   );
             if (beforeEntry !== null) {
               const result = yield* forkConnection.request({
@@ -3673,6 +3700,25 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
           Effect.orElseSucceed(() => false),
         );
         return readable ? { entries, leafId } : null;
+      });
+
+      // A long session's full listing can exceed the RPC record limit. Pi appends entries to its
+      // file in listing order, so the persisted file plus `since` its last entry is the whole tree.
+      const readAttachedListing = Effect.fnUntraced(function* (file: string | null | undefined) {
+        const persisted = file == null ? null : yield* readSessionFile(path.resolve(cwd, file));
+        if (persisted?.leafId != null) {
+          const tail = yield* request({ type: "get_entries", since: persisted.leafId }).pipe(
+            Effect.map(piSessionListing),
+            Effect.orElseSucceed(() => null),
+          );
+          if (tail !== null && ![...tail.entries.keys()].some((id) => persisted.entries.has(id))) {
+            return {
+              entries: new Map([...persisted.entries, ...tail.entries]),
+              leafId: tail.leafId,
+            } satisfies PiSessionListing;
+          }
+        }
+        return piSessionListing(yield* request({ type: "get_entries" }));
       });
 
       const historicalSessionFiles = Effect.fnUntraced(function* (sessionFile: string) {
@@ -4292,7 +4338,15 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
               latestCompactionAfterTokens: null,
               lastLiveUsedTokens: null,
               lastMessageUsage: undefined,
-              usage: { messages: 0, counted: 0, input: 0, cacheRead: 0, cacheWrite: 0, output: 0 },
+              usage: {
+                messages: 0,
+                counted: 0,
+                reportedUsd: 0,
+                input: 0,
+                cacheRead: 0,
+                cacheWrite: 0,
+                output: 0,
+              },
               usedSubagents: false,
               settleProbeGeneration: 0,
               settleWhenIdle: false,
@@ -4758,8 +4812,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
                   let boundary = firstBoundary;
                   let sourceFile = targetFile ?? boundaryFile;
                   let recoveredLegacySource: PiHistoricalCheckpoint | undefined;
-                  const readEntries = request({ type: "get_entries" });
-                  const readCurrentEntries = yield* Effect.cached(readEntries);
+                  const readCurrentEntries = yield* Effect.cached(readAttachedListing(currentFile));
                   const targetId = piTurnEntryId(target);
                   if (
                     targetFile !== undefined &&
@@ -4771,7 +4824,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
                       targetId === undefined
                         ? null
                         : isCurrentFile(boundaryFile)
-                          ? piSessionListing(yield* request({ type: "get_entries" }))
+                          ? yield* readAttachedListing(currentFile)
                           : yield* readSessionFile(path.resolve(cwd, boundaryFile));
                     const boundaryId =
                       firstBoundary.type === "entry" ? firstBoundary.entryId : null;
@@ -4816,7 +4869,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
                   ) {
                     const resolvedCandidate = path.resolve(cwd, candidateFile);
                     const listing = isCurrentFile(candidateFile)
-                      ? piSessionListing(yield* readCurrentEntries)
+                      ? yield* readCurrentEntries
                       : yield* readSessionFile(resolvedCandidate);
                     if (listing === null)
                       return yield* protocolError(
@@ -4895,9 +4948,10 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
                     return piThreadSnapshot(state.providerThread);
                   }
                   let forkEntryId: string | undefined;
-                  let sourceEntries = switchedTo === undefined ? readCurrentEntries : readEntries;
+                  let sourceEntries =
+                    switchedTo === undefined ? readCurrentEntries : readAttachedListing(switchedTo);
                   if (recoveredLegacySource !== undefined) {
-                    const listing = piSessionListing(yield* sourceEntries);
+                    const listing = yield* sourceEntries;
                     const completedAt = target?.completedAt;
                     const retained =
                       listing !== null && targetId !== undefined
@@ -4922,9 +4976,8 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
                       );
                     forkEntryId = retained.forkEntryId;
                   } else if (verifySource) {
-                    const data = yield* sourceEntries;
-                    sourceEntries = Effect.succeed(data);
-                    const listing = piSessionListing(data);
+                    const listing = yield* sourceEntries;
+                    sourceEntries = Effect.succeed(listing);
                     // Without a captured checkpoint prompt, verify back to an earlier retained
                     // prompt in the same file or to the root if none was captured.
                     const anchorId =
@@ -4993,12 +5046,12 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
                     threadState = null;
                     return yield* protocolError("Pi fork did not return a persisted session file");
                   }
-                  const entriesData = yield* request({ type: "get_entries" }).pipe(
-                    Effect.orElseSucceed(() => undefined),
+                  const forkListing = yield* readAttachedListing(forkSessionFile).pipe(
+                    Effect.orElseSucceed(() => null),
                   );
-                  const leafId = recordString(entriesData, "leafId") ?? null;
+                  const leafId = forkListing?.leafId ?? null;
                   if (recoveredLegacySource !== undefined) {
-                    const listing = piSessionListing(entriesData);
+                    const listing = forkListing;
                     if (
                       listing === null ||
                       !piSameHistory(
@@ -5043,7 +5096,7 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
                       appliedThinking = null;
                       appliedSessionName = null;
                       lastKnownLeaf = leafId;
-                      leafCursorStale = entriesData === undefined;
+                      leafCursorStale = forkListing === null;
                       yield* updateProviderThread(state, {
                         nativeThreadRef: providerRef(forkSessionFile),
                         nativeConversationHeadRef: leafId === null ? null : providerRef(leafId),
@@ -5376,12 +5429,11 @@ function piForkBoundary(input: {
 function piForkEntry<E>(
   boundary: Exclude<PiForkBoundary, { type: "nothing" }>,
   providerThreadCreatedAt: DateTime.Utc,
-  readEntries: Effect.Effect<unknown, E>,
+  readEntries: Effect.Effect<PiSessionListing | null, E>,
 ): Effect.Effect<string, E | ProviderAdapter.ProviderAdapterProtocolError> {
   if (boundary.type === "entry") return Effect.succeed(boundary.entryId);
   return readEntries.pipe(
-    Effect.flatMap((data) => {
-      const listing = piSessionListing(data);
+    Effect.flatMap((listing) => {
       const entryId =
         listing === null
           ? undefined

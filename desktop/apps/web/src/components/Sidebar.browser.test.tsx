@@ -50,7 +50,10 @@ import {
   useServerConfigs,
 } from "../state/entities";
 import { projectFaviconUrlAtom } from "../state/assets";
-import { useEnvironmentIdentities } from "../state/environments";
+import { useConnectedEnvironmentIds, useEnvironmentIdentities } from "../state/environments";
+import { useEnvironmentScope } from "../state/session";
+import { readLocalApi } from "../localApi";
+import { projectChatOrderKey } from "./sidebar/projectChatOrder";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useThreadRunningTerminalIds } from "../state/terminalSessions";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -1583,6 +1586,231 @@ describe("sidebar thread project name", () => {
       .element(screen.getByRole("button", { name: "Thread 0, storefront" }))
       .toBeInTheDocument();
   });
+});
+
+function mockFolderSidebar(stack: DisposableStack) {
+  const settings = getClientSettings();
+  const ui = useUiStateStore.getState();
+  stack.defer(() => __setClientSettingsForTests(settings));
+  stack.defer(() => useUiStateStore.setState(ui, true));
+  __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+  useUiStateStore.setState({
+    projectOrder: [],
+    sidebarProjectScopeKeys: [],
+    sidebarExcludedEnvironmentIds: [],
+    projectExpandedById: {},
+  });
+  const before = localStorage.getItem(projectChatOrderKey);
+  stack.defer(() =>
+    before === null
+      ? localStorage.removeItem(projectChatOrderKey)
+      : localStorage.setItem(projectChatOrderKey, before),
+  );
+  localStorage.removeItem(projectChatOrderKey);
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.appendChild(style);
+  stack.defer(() => style.remove());
+  const atlas = project("Atlas");
+  const projects = [atlas, project("Beacon")];
+  const chats = [0, 1, 2].map((i) => threadShell(atlas.id, i));
+  vi.mocked(useProjects).mockReturnValue(projects);
+  vi.mocked(useQuietThreadShells).mockReturnValue(chats);
+  vi.mocked(useEnvironmentIdentities).mockReturnValue([
+    { environmentId: atlas.environmentId, label: "Test" },
+  ]);
+  vi.mocked(useConnectedEnvironmentIds).mockReturnValue([atlas.environmentId]);
+  vi.mocked(useEnvironmentScope).mockReturnValue(true);
+  vi.mocked(useServerConfigs).mockReturnValue(
+    new Map([
+      [
+        atlas.environmentId,
+        { environment: { capabilities: {} } } as unknown as EnvironmentServerConfig,
+      ],
+    ]),
+  );
+  const show = vi.fn();
+  const api = readLocalApi();
+  vi.mocked(readLocalApi).mockReturnValue({ ...api, contextMenu: { show } } as never);
+  stack.defer(() => {
+    vi.mocked(useProjects).mockRestore();
+    vi.mocked(useQuietThreadShells).mockRestore();
+    vi.mocked(useEnvironmentIdentities).mockRestore();
+    vi.mocked(useConnectedEnvironmentIds).mockRestore();
+    vi.mocked(useServerConfigs).mockRestore();
+    vi.mocked(useEnvironmentScope).mockRestore();
+    vi.mocked(readLocalApi).mockRestore();
+  });
+  return show;
+}
+
+function renderFolderSidebar() {
+  return render(
+    <SidebarProvider style={{ "--sidebar-width": "318px" } as React.CSSProperties}>
+      <Frame side="left" collapsible="offcanvas" data-app-sidebar="">
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </Frame>
+    </SidebarProvider>,
+  );
+}
+
+it("custom icons stay scoped to the chosen project and chat across remounts", async () => {
+  await using _viewport = await useDesktopViewport();
+  using stack = new DisposableStack();
+  const key = "stratacode:sidebar:icons";
+  const before = localStorage.getItem(key);
+  stack.defer(() =>
+    before === null ? localStorage.removeItem(key) : localStorage.setItem(key, before),
+  );
+  localStorage.removeItem(key);
+  const show = mockFolderSidebar(stack).mockResolvedValue("choose-icon");
+  const open = async (row: HTMLElement, label: string) => {
+    await act(() => {
+      row.dispatchEvent(
+        new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 }),
+      );
+    });
+    expect(show.mock.lastCall?.[0]).toContainEqual(
+      expect.objectContaining({ id: "choose-icon", label }),
+    );
+    await expect.element(page.getByLabelText("Search icons")).toBeVisible();
+  };
+  const choose = async (name: string) => {
+    await userEvent.fill(page.getByLabelText("Search icons"), name);
+    const button = () => document.querySelector<HTMLButtonElement>(`[data-icon-name="${name}"]`);
+    await expect.poll(() => !!button()).toBe(true);
+    await userEvent.click(page.elementLocator(button()!));
+    await expect.element(page.getByLabelText("Search icons")).not.toBeInTheDocument();
+  };
+  {
+    await using screen = await renderFolderSidebar();
+    const project = screen.container.querySelector<HTMLElement>("[data-project-folder]")!;
+    const chat = screen.container.querySelector<HTMLElement>(
+      "[data-thread-item] [data-sidebar-row]",
+    )!;
+    expect(screen.container.querySelector("[data-sidebar-icon]")).toBeNull();
+    await open(project, "Choose icon");
+    await choose("Wallet");
+    await open(chat, "Choose icon");
+    await choose("Server");
+    await expect
+      .poll(() => screen.container.querySelectorAll("[data-sidebar-icon]").length)
+      .toBe(2);
+  }
+  await using screen = await renderFolderSidebar();
+  const project = screen.container.querySelector<HTMLElement>("[data-project-folder]")!;
+  const chat = screen.container.querySelector<HTMLElement>(
+    "[data-thread-item] [data-sidebar-row]",
+  )!;
+  await expect.poll(() => !!project.querySelector('[data-sidebar-icon="Wallet"]')).toBe(true);
+  await expect.poll(() => !!chat.querySelector('[data-sidebar-icon="Server"]')).toBe(true);
+  await open(project, "Change icon");
+  await choose("Server");
+  await expect.poll(() => !!project.querySelector('[data-sidebar-icon="Server"]')).toBe(true);
+  await open(chat, "Change icon");
+  await page.getByRole("button", { name: "Remove icon" }).click();
+  await expect.poll(() => screen.container.querySelectorAll("[data-sidebar-icon]").length).toBe(1);
+  expect(project.querySelector('[data-sidebar-icon="Server"]')).not.toBeNull();
+});
+
+it("C1 reorders projects and chats and pins an inactive chat inside the project", async () => {
+  await using _viewport = await useDesktopViewport();
+  using stack = new DisposableStack();
+  const show = mockFolderSidebar(stack)
+    .mockResolvedValueOnce("folder-pin")
+    .mockResolvedValueOnce("folder-unpin");
+  await using screen = await renderFolderSidebar();
+  const folders = () => [
+    ...screen.container.querySelectorAll<HTMLElement>("[data-project-folder]"),
+  ];
+  const rows = () => [...screen.container.querySelectorAll<HTMLElement>("[data-thread-item]")];
+  await expect.poll(() => rows().length).toBe(3);
+  const [first, last] = folders();
+  expect(last!.draggable).toBe(true);
+  const dataTransfer = new DataTransfer();
+  await act(() => {
+    // Native drag starts with a press. The shift guard ignores presses on rows moved by
+    // background updates, so the project move must be attributed to the user.
+    last!.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1 }));
+    last!.dispatchEvent(new DragEvent("dragstart", { bubbles: true, dataTransfer }));
+  });
+  await act(() => {
+    first!.dispatchEvent(
+      new DragEvent("drop", {
+        bubbles: true,
+        cancelable: true,
+        dataTransfer,
+        clientY: first!.getBoundingClientRect().top + 2,
+      }),
+    );
+  });
+  await expect.poll(() => folders()[0]?.dataset.projectFolder).toEqual(last!.dataset.projectFolder);
+  const pin = rows()[2]!;
+  const menu = () => {
+    const row = pin.querySelector<HTMLElement>("[data-sidebar-row]")!;
+    row.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 2, pointerId: 1 }));
+    row.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 2, pointerId: 1 }));
+    row.dispatchEvent(
+      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 }),
+    );
+  };
+  await act(() => {
+    menu();
+  });
+  await expect.poll(() => rows()[0]?.dataset.threadItem).toBe(pin.dataset.threadItem);
+  expect(show.mock.calls[0]![0]).toContainEqual(
+    expect.objectContaining({ id: "folder-pin", label: "Pin in project" }),
+  );
+  expect(pin.querySelector('[aria-label="Pinned in project"]')).not.toBeNull();
+  await Promise.all(
+    screen.container
+      .getAnimations({ subtree: true })
+      .filter((animation) => animation.effect?.getTiming().iterations === 1)
+      .map((animation) => animation.finished.catch(() => undefined)),
+  );
+  const source = rows()[2]!;
+  const target = rows()[1]!;
+  await expect
+    .poll(() => {
+      const bounds = target.getBoundingClientRect();
+      return document
+        .elementFromPoint(bounds.left + 80, bounds.top + 5)
+        ?.closest<HTMLElement>("[data-thread-item]")?.dataset.threadItem;
+    })
+    .toBe(target.dataset.threadItem);
+  const send = (type: string, row: HTMLElement, buttons: number) => {
+    const bounds = row.getBoundingClientRect();
+    row.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        pointerId: 2,
+        isPrimary: true,
+        pointerType: "mouse",
+        button: 0,
+        buttons,
+        clientX: bounds.left + 80,
+        clientY: bounds.top + 5,
+      }),
+    );
+  };
+  await act(() => {
+    send("pointerdown", source, 1);
+  });
+  await act(() => {
+    send("pointermove", target, 1);
+  });
+  expect(target.dataset.folderDrop).toBe("before");
+  await act(() => {
+    send("pointerup", target, 0);
+  });
+  await expect
+    .poll(() => rows().map((row) => row.dataset.threadItem))
+    .toEqual([pin.dataset.threadItem, source.dataset.threadItem, target.dataset.threadItem]);
+  await act(() => {
+    menu();
+  });
+  await expect.poll(() => pin.querySelector('[aria-label="Pinned in project"]')).toBeNull();
 });
 
 it("keeps C1 projects independent and restores every project with one click", async () => {

@@ -7,6 +7,8 @@ import {
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 import { SKILL_TRAILING_PUNCTUATION } from "@t3tools/shared/composerInlineTokens";
 import { SCRIPT_PUNCTUATION } from "@t3tools/shared/markdownLinks";
+import { PI_CONTEXT_OUTPUT_SOURCE } from "./contextOutput.ts";
+import { PI_SKILL_INDEX_SOURCE } from "./skillIndex.ts";
 
 export const PI_T3_MCP_EXTENSION_FILENAME = "pi-t3-mcp-extension.ts";
 
@@ -413,6 +415,7 @@ function createMcpClient(endpoint: string, token: string) {
   };
 }
 
+${PI_SKILL_INDEX_SOURCE}
 export default async function t3McpExtension(pi: ExtensionAPI) {
   // RPC has no trust prompt, so Pi skips an untrusted folder's protected resources. Session
   // replacement reruns this factory without project_trust, and T3 drops notices outside a turn,
@@ -588,6 +591,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     if (startsWith([0x52, 0x49, 0x46, 0x46]) && startsWith([0x57, 0x45, 0x42, 0x50], 8)) return "image/webp";
     return undefined;
   };
+  ${PI_CONTEXT_OUTPUT_SOURCE}
   pi.on("context", (event) => {
     let changed = false;
     const messages = event.messages.map((message) => {
@@ -730,6 +734,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     // model-only keeps it out of codemode.
     const prefixes = supportsExposure ? ["mcp__t3-code__", ALIAS_PREFIX] : ["mcp__t3-code__"];
     readOnlyMcpTools.clear();
+    if (env("T3_PI_MANAGED_OPENROUTER") === "1") readOnlyMcpTools.add("stratacode_output");
     for (const tool of catalog) {
       const name = tool.name;
       for (const prefix of prefixes) {
@@ -802,24 +807,26 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   await ensureStarted().catch(() => undefined);
 
   const reconcileDiscovery = (ctx?: Pick<ExtensionContext, "model">) => {
-    if (!supportsExposure) return;
+    if (!supportsExposure) return false;
     // A disabled or replaced search builtin cannot discover deferred tools.
     const hasToolSearch = hasBuiltinToolSearch();
     const exposureChanged = deferOptionalTools !== hasToolSearch;
     deferOptionalTools = hasToolSearch;
     if (exposureChanged) registerTools();
-    // Completion gateways can silently drop calls to undeclared tools named
-    // in history or guidance. Eagerly load T3 schemas, including after tree
-    // restores, while retaining deferred exposure for Pi's allowlist rules.
-    // Pi still applies --tools/--exclude-tools to this active loadout.
-    const eagerSchemas = ctx?.model?.api === "openai-completions";
-    const required = [
-      ...(hasToolSearch ? ["tool_search"] : []),
-      ...(eagerSchemas ? catalog.map((tool) => "mcp__t3-code__" + tool.name) : []),
-    ];
     const current = pi.getActiveTools();
-    const missing = required.filter((name) => !current.includes(name));
-    if (missing.length > 0) pi.setActiveTools([...current, ...missing]);
+    if (hasToolSearch && !current.includes("tool_search")) pi.setActiveTools([...current, "tool_search"]);
+    // Never drop a restored declaration. Pi's own search activates schemas before
+    // the next request, so compatible routes need only the direct tools up front.
+    // Other completion gateways can silently discard calls to undeclared tools.
+    const active = pi.getActiveTools();
+    const discover = hasToolSearch && active.includes("tool_search") &&
+      env("T3_PI_MANAGED_OPENROUTER") === "1" && stratacodeReducedContext(ctx?.model);
+    const eagerSchemas = ctx?.model?.api === "openai-completions" && !discover;
+    const missing = catalog
+      .filter((tool) => eagerSchemas || (discover && directTools.has(tool.name)))
+      .map((tool) => "mcp__t3-code__" + tool.name)
+      .filter((name) => !active.includes(name));
+    if (missing.length > 0) pi.setActiveTools([...active, ...missing]);
     // An alias is callable only while active, and Pi records every active
     // declaration in the transcript, hidden or not. Calls to the alias of an
     // active public tool are renamed at message_end instead. Once tool_search
@@ -836,6 +843,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     const kept = loaded.filter((name) => !name.startsWith(ALIAS_PREFIX) || aliases.includes(name));
     const added = aliases.filter((name) => !loaded.includes(name));
     if (added.length > 0 || kept.length !== loaded.length) pi.setActiveTools([...kept, ...added]);
+    return discover;
   };
 
   // Pi runs a message's tool calls after message_end handlers replace it.
@@ -871,12 +879,18 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
 
   // Keep guidance in the system prompt so leading slash commands still expand.
   pi.on("before_agent_start", (event, ctx) => {
-    reconcileDiscovery(ctx);
+    const discover = reconcileDiscovery(ctx);
     const orchestration = pi.getActiveTools().includes("subagent") ? ORCHESTRATION_INSTRUCTIONS : DELEGATE_ONLY_INSTRUCTIONS;
-    const instructions = orchestration + "\\n\\n" + PULL_REQUEST_LINKING_INSTRUCTIONS + (env(BROWSER_TOOLS_ENV) === "1" ? "\\n\\n" + BROWSER_INSTRUCTIONS : "");
+    const discovery = discover
+      ? "Use tool_search for any undeclared Stratacode tool mentioned below. Search by name or purpose, then call the loaded mcp__t3-code__ tool by its declared name.\\n\\n"
+      : "";
+    const instructions = discovery + orchestration + "\\n\\n" + PULL_REQUEST_LINKING_INSTRUCTIONS + (env(BROWSER_TOOLS_ENV) === "1" ? "\\n\\n" + BROWSER_INSTRUCTIONS : "");
     const sections = event.systemPromptOptions?.sections;
     if (sections && typeof sections === "object" && event.systemPromptOptions?.forceSystemPrompt === undefined) {
       // A full prompt override bypasses Pi's later section rendering.
+      if (env("T3_PI_MANAGED_OPENROUTER") === "1" && stratacodeReducedContext(ctx.model) && typeof sections.skills === "string") {
+        sections.skills = compactPiSkills(sections.skills);
+      }
       sections.t3_code_orchestration = instructions;
       return undefined;
     }

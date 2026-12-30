@@ -14,7 +14,6 @@ import {
   writeTerminalOutputUpdate,
 } from "../../components/ThreadTerminalDrawer";
 import { GHOSTTY_CELL_WIDE, GhosttyTerminalCore } from "@t3tools/terminal-ghostty/core";
-import { loadGhosttyRuntime } from "@t3tools/terminal-ghostty/runtime";
 import { terminalNavigationShortcutData } from "../../keybindings";
 import { trackKeyboardLayout } from "@t3tools/shared/keyboardLayout";
 
@@ -188,11 +187,41 @@ describe("GhosttyTerminalCore snapshots", () => {
     expect(core.encodeKey({ ...option, code: "KeyA", key: "Å", shiftKey: true })).toBe("Å");
   });
 
+  it("shares compiled layouts, but isolates memory and PTY callbacks across terminal lifetimes", async () => {
+    const leftReplies: string[] = [];
+    const rightReplies: string[] = [];
+    const [left, right] = await Promise.all([
+      createCore((data) => leftReplies.push(data)),
+      createCore((data) => rightReplies.push(data)),
+    ]);
+    const leftRuntime = left["runtime"];
+    const rightRuntime = right["runtime"];
+    expect(leftRuntime.layouts).toBe(rightRuntime.layouts);
+    expect(leftRuntime.memory).not.toBe(rightRuntime.memory);
+    const rightBuffer = rightRuntime.memory.buffer;
+    leftRuntime.memory.grow(1);
+    expect(rightRuntime.memory.buffer).toBe(rightBuffer);
+
+    const query = "\x1b]11;?\x1b\\";
+    left.write(query);
+    expect(leftReplies.join("")).toContain("\x1b]11;rgb:");
+    expect(rightReplies).toEqual([]);
+    const before = [...leftReplies];
+    left.dispose();
+    right.write("still open" + query);
+    expect(leftReplies).toEqual(before);
+    expect(rightReplies.join("")).toContain("\x1b]11;rgb:");
+    right.setSelection({ x: 0, y: 0 }, { x: 9, y: 0 });
+    expect(right.selectionText()).toBe("still open");
+    const reopened = await createCore();
+    expect(reopened["runtime"].memory).not.toBe(leftRuntime.memory);
+  });
+
   it("formats wrapped Unicode selections without a sizing pass", async () => {
     const core = await createCore();
     core.write("abcdefghijkl日本\r\nlast");
     core.selectAll();
-    const runtime = await loadGhosttyRuntime();
+    const runtime = core["runtime"];
     using call = vi.spyOn(runtime, "call");
     expect(core.selectionText()).toBe("abcdefghijkl日本\nlast");
     expect(core.selectionText({ unwrap: false })).toBe("abcdefghijkl\n日本\nlast");
@@ -207,7 +236,7 @@ describe("GhosttyTerminalCore snapshots", () => {
     const core = await createCore();
     const log = "日本 👋\r\n".repeat(1_200) + "end";
     core.write(log);
-    const runtime = await loadGhosttyRuntime();
+    const runtime = core["runtime"];
     core.selectAll();
     expect(core.selectionText()).toBe(log.replaceAll("\r\n", "\n"));
     runtime.memory.grow(1);
@@ -312,9 +341,9 @@ describe("GhosttyTerminalCore snapshots", () => {
     expect(core.encodeKey(keyA, "release")).toBe("\x1b[97;1:3u");
   });
 
-  it("preserves styles, wide cells, and selection after shared memory grows", async () => {
+  it("preserves styles, wide cells, and selection after WebAssembly memory grows", async () => {
     const core = await createCore();
-    const runtime = await loadGhosttyRuntime();
+    const runtime = core["runtime"];
     const grapheme = `e${"\u0301".repeat(64)}`;
     core.write(`\x1b[1;3;4;8;9;53;38;2;123;45;67;48;2;9;8;7m${grapheme}\x1b[0m界🙂`);
     const cells = core.snapshot().rowData[0]!.cells;

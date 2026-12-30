@@ -4,7 +4,10 @@ import { assert, describe, it } from "@effect/vitest";
 import { ProviderDriverKind, type ProviderInstallState } from "@t3tools/contracts";
 import { withVendorCliInstallPath } from "@t3tools/provider-core/server/instanceEnvironment";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import type { VendorCliInstallDriver } from "@t3tools/shared/vendorCliInstall";
+import {
+  vendorCliInstallCommand,
+  type VendorCliInstallDriver,
+} from "@t3tools/shared/vendorCliInstall";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -53,7 +56,149 @@ const makeHarness = Effect.fn("VendorCliInstallation.test.makeHarness")(function
   return { fs, home, service, env, finished };
 });
 
-// Every case runs a POSIX shell script.
+describe.skipIf(HostProcess.Platform.defaultValue() !== "win32")("Windows provider setup", () => {
+  const windowsHarness = Effect.fn("WindowsSetup.test")(function* (script: string) {
+    const fs = yield* FileSystem.FileSystem;
+    const home = yield* fs.makeTempDirectoryScoped({ prefix: "setup test " });
+    const system = process.env.SystemRoot!;
+    const powershell = system + "\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
+    const env = yield* withVendorCliInstallPath({
+      USERPROFILE: home,
+      LOCALAPPDATA: home + "\\AppData\\Local",
+      SystemRoot: system,
+      ComSpec: system + "\\System32\\cmd.exe",
+      PSModulePath: home + "\\ForeignShellModules",
+      Path: home,
+      PATHEXT: ".EXE;.CMD",
+    });
+    const service = yield* VendorCliInstallation.make({
+      scriptCommand: () => ({
+        command: powershell,
+        args: ["-NoProfile", "-NonInteractive", "-Command", script],
+      }),
+    }).pipe(Effect.provideService(HostProcess.HomeDirectory, home));
+    const install = Effect.fn("WindowsSetup.install")(function* (driver: VendorCliInstallDriver) {
+      const started = yield* service.start({ driver, env });
+      return yield* service.changes(driver).pipe(
+        Stream.filter((state) => state.operationId === started.operationId && isTerminal(state)),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+    });
+    return { install, service, env };
+  });
+
+  it.live(
+    "lets Windows PowerShell load its own verification modules without modifying the parent",
+    () =>
+      Effect.gen(function* () {
+        const { install, env } = yield* windowsHarness(`
+        if ($env:PSModulePath -match 'ForeignShellModules') { exit 1 }
+        Get-Command Get-FileHash,Get-AuthenticodeSignature -ErrorAction Stop | Out-Null
+        Set-Content -Encoding Ascii (Join-Path $env:USERPROFILE 'claude.cmd') '@echo 2.1.400'
+      `);
+        assert.strictEqual((yield* install("claudeAgent")).phase, "succeeded");
+        assert.match(env.PSModulePath!, /ForeignShellModules/);
+      }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.live("finds a working Codex even if a final installer step exits 1", () =>
+    Effect.gen(function* () {
+      const { install } = yield* windowsHarness(`
+        $dir = Join-Path $env:LOCALAPPDATA 'Programs\\OpenAI\\Codex\\bin'
+        New-Item -ItemType Directory -Force $dir | Out-Null
+        Set-Content -Encoding Ascii (Join-Path $dir 'codex.cmd') '@echo codex-cli 0.180.0'
+        exit 1`);
+      const done = yield* install("codex");
+      assert.deepInclude(done, {
+        phase: "succeeded",
+        installedVersion: "0.180.0",
+        source: "local",
+      });
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.live("reports a safe reason for a failed download, without sharing script output", () =>
+    Effect.gen(function* () {
+      const { install } = yield* windowsHarness(
+        "[Console]::Error.WriteLine('The remote name could not be resolved: private.example?token=fake'); exit 1",
+      );
+      const done = yield* install("claudeAgent");
+      assert.strictEqual(done.phase, "failed");
+      assert.match(done.message!, /connection/i);
+      assert.notMatch(done.message!, /private|fake|token/);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.live("does not hide an installer failure when the generated shim cannot start", () =>
+    Effect.gen(function* () {
+      const { install } = yield* windowsHarness(`
+        Set-Content -Encoding Ascii (Join-Path $env:USERPROFILE 'codex.cmd') '@exit /b 1'
+        exit 1`);
+      const done = yield* install("codex");
+      assert.strictEqual(done.phase, "failed");
+      assert.match(done.message!, /exit code 1.*Settings/);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.live("cancels a queued setup without running it or interrupting the first agent", () =>
+    Effect.gen(function* () {
+      const { service, env } = yield* windowsHarness("exit 1");
+      const started = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const first = yield* service.start({
+        driver: "codex",
+        env,
+        verify: Deferred.succeed(started, undefined).pipe(
+          Effect.andThen(Deferred.await(release)),
+          Effect.as({ executablePath: "codex.exe", version: "1.0.0" }),
+        ),
+      });
+      yield* Deferred.await(started);
+      let probes = 0;
+      const queued = yield* service.start({
+        driver: "claudeAgent",
+        env,
+        verify: Effect.sync(() => {
+          probes++;
+          return { executablePath: "claude.exe", version: "1.0.0" };
+        }),
+      });
+      const cancelled = yield* service.cancel("claudeAgent", queued.operationId!);
+      yield* Deferred.succeed(release, undefined);
+      const done = yield* service
+        .changes("codex")
+        .pipe(Stream.filter(isTerminal), Stream.runHead, Effect.map(Option.getOrThrow));
+      assert.strictEqual(cancelled.phase, "cancelled");
+      assert.strictEqual(probes, 0);
+      assert.strictEqual(done.operationId, first.operationId);
+      assert.strictEqual(done.phase, "succeeded");
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  for (const driver of ["codex", "claudeAgent", "antigravity"] as const) {
+    it.live(`runs the ${driver} bootstrap without a browser prompt`, () =>
+      Effect.gen(function* () {
+        // Intercept downloads inside this isolated PowerShell process.
+        const { install } = yield* windowsHarness(`
+          function Invoke-RestMethod {
+            [CmdletBinding()] param([string]$Uri, [switch]$UseBasicParsing)
+            if (!$UseBasicParsing) { throw 'Requires interactive confirmation' }
+            if (!$Uri.StartsWith('https://')) { throw 'Bad endpoint' }
+            'Write-Output "setup"'
+          }
+          Set-Alias irm Invoke-RestMethod -Force
+          ${vendorCliInstallCommand(driver, "windows")}
+          if (!$?) { exit 1 }
+          Set-Content -Encoding Ascii (Join-Path $env:USERPROFILE '${driver === "codex" ? "codex" : driver === "claudeAgent" ? "claude" : "agy"}.cmd') '@echo 1.2.3'
+        `);
+        assert.strictEqual((yield* install(driver)).phase, "succeeded");
+      }).pipe(Effect.scoped, Effect.provide(testLayer)),
+    );
+  }
+});
+
+// Every case below runs a POSIX shell script.
 describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("VendorCliInstallation", () => {
   it.live("runs the vendor script and finds the CLI it put in ~/.local/bin", () =>
     Effect.gen(function* () {

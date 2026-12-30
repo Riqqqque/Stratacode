@@ -361,6 +361,7 @@ const openCodeTokenEstimate = (text: string) => Math.round(text.length / 4);
 const OPENCODE_BACKGROUND_COMPACTION_TIMEOUT = "20 minutes";
 
 interface ActiveOpenCodeTurn {
+  readonly skillContext?: string | undefined;
   readonly usage: OpenCodeTurnTokenUsageAccumulator;
   readonly isRoot: boolean;
   readonly threadId: ThreadId;
@@ -381,6 +382,8 @@ interface ActiveOpenCodeTurn {
   mcpServerNames?: ReadonlyArray<string>;
   readonly providerTurn: OrchestrationV2ProviderTurn;
   nextItemOrdinal: number;
+  // The last running text or reasoning node sent; deltas repeat it until the part completes.
+  lastRunningTextNode: string | null;
   nativeUserMessageId: string | null;
   unsentRootPromptId: string | null;
   admissionMessageId: string | null;
@@ -1177,7 +1180,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
     while (root.parentSubagent !== null) root = root.parentSubagent.parentState;
     const appThreadId = root.providerThread.appThreadId;
     const tools = appThreadId === null ? undefined : (yield* mcpSessions.read(appThreadId))?.tools;
-    return openCodePermissionRules(policy, tools?.disabledSkills);
+    return openCodePermissionRules(policy, tools?.librarySkills ? ["*"] : tools?.disabledSkills);
   });
 
   return ProviderAdapter.ProviderAdapter.of({
@@ -1581,27 +1584,35 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             nativeItemId: part.id,
           });
           const ordinal = itemOrdinal(turn, part.id);
-          yield* emitProviderEvent({
-            type: "node.updated",
-            driver: OPENCODE_PROVIDER,
-            node: {
-              id: nodeId,
-              threadId: turn.threadId,
-              runId: turn.runId,
-              parentNodeId: turn.rootNodeId,
-              rootNodeId: turn.rootNodeId,
-              kind: part.type === "text" ? "assistant_message" : "reasoning",
-              status: isCompleted ? "completed" : "running",
-              countsForRun: false,
-              providerThreadId: state.providerThread.id,
-              providerTurnId: turn.providerTurnId,
-              nativeItemRef,
-              runtimeRequestId: null,
-              checkpointScopeId: null,
-              startedAt,
-              completedAt,
-            },
-          });
+          const kind = part.type === "text" ? "assistant_message" : "reasoning";
+          // Other node fields are fixed by the turn and part ID.
+          const runningNode = isCompleted
+            ? null
+            : `${nodeId}\u0000${kind}\u0000${DateTime.toEpochMillis(startedAt)}\u0000${state.providerThread.id}`;
+          if (runningNode === null || runningNode !== turn.lastRunningTextNode) {
+            yield* emitProviderEvent({
+              type: "node.updated",
+              driver: OPENCODE_PROVIDER,
+              node: {
+                id: nodeId,
+                threadId: turn.threadId,
+                runId: turn.runId,
+                parentNodeId: turn.rootNodeId,
+                rootNodeId: turn.rootNodeId,
+                kind,
+                status: isCompleted ? "completed" : "running",
+                countsForRun: false,
+                providerThreadId: state.providerThread.id,
+                providerTurnId: turn.providerTurnId,
+                nativeItemRef,
+                runtimeRequestId: null,
+                checkpointScopeId: null,
+                startedAt,
+                completedAt,
+              },
+            });
+            turn.lastRunningTextNode = runningNode;
+          }
           if (part.type === "text") {
             const messageId = idAllocator.derive.messageFromProviderItem({
               driver: OPENCODE_PROVIDER,
@@ -2769,6 +2780,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             toolNamesByCallId: new Map(),
             providerTurn,
             nextItemOrdinal: 1,
+            lastRunningTextNode: null,
             nativeUserMessageId: message.id,
             unsentRootPromptId: null,
             admissionMessageId: null,
@@ -3766,6 +3778,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             ...(variant === undefined ? {} : { variant }),
             system: [
               orchestrationSystemPrompt,
+              turn.skillContext,
               buildRuntimeInstructions({
                 harness: "OpenCode",
                 model: turn.modelSelection.model,
@@ -4511,8 +4524,8 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                   providerThread: threadInput.existingProviderThread,
                 });
               }
-              const disabledSkills =
-                (yield* mcpSessions.read(threadInput.threadId))?.tools?.disabledSkills ?? [];
+              const tools = (yield* mcpSessions.read(threadInput.threadId))?.tools;
+              const disabledSkills = tools?.librarySkills ? ["*"] : (tools?.disabledSkills ?? []);
               const permission = openCodePermissionRules(threadInput.runtimePolicy, disabledSkills);
               // OpenCode generates a title only when session.create leaves it unset.
               const response = yield* sdkCall("session.create", { permission }, () =>
@@ -4694,6 +4707,9 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 runId: turnInput.runId,
                 rootNodeId: turnInput.rootNodeId,
                 appThread: turnInput.appThread,
+                skillContext: turnInput.appContext?.find(
+                  (entry) => entry.key === "stratacode_skills",
+                )?.text,
                 modelSelection: turnInput.modelSelection,
                 runtimePolicy: turnInput.runtimePolicy,
                 agentFeedback: turnInput.agentFeedback ?? "off",
@@ -4708,6 +4724,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 toolNamesByCallId: new Map(),
                 providerTurn,
                 nextItemOrdinal: turnInput.providerTurnOrdinal * 100 + 1,
+                lastRunningTextNode: null,
                 nativeUserMessageId: null,
                 unsentRootPromptId: isCompaction ? null : admissionMessageId,
                 admissionMessageId,
@@ -5251,10 +5268,9 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 const fork = yield* forkAtBoundary(sessionId, boundaryMessageId, messages);
                 // The fork replaces the session, so it needs the skill rules too.
                 const appThreadId = rollbackInput.providerThread.appThreadId;
-                const disabledSkills =
-                  appThreadId === null
-                    ? []
-                    : ((yield* mcpSessions.read(appThreadId))?.tools?.disabledSkills ?? []);
+                const tools =
+                  appThreadId === null ? undefined : (yield* mcpSessions.read(appThreadId))?.tools;
+                const disabledSkills = tools?.librarySkills ? ["*"] : (tools?.disabledSkills ?? []);
                 yield* sdkCall("session.update", { sessionID: fork.id }, () =>
                   client.session.update({
                     sessionID: fork.id,

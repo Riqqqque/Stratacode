@@ -21,6 +21,7 @@ import { resolveEditorCommand } from "@t3tools/shared/editor";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { isRelayTracingEnabled } from "@t3tools/shared/otelEnvironment";
 import * as FileSystem from "effect/FileSystem";
+import * as Clock from "effect/Clock";
 import * as Path from "effect/Path";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -441,6 +442,40 @@ export const showContextMenu = DesktopIpc.makeIpcMethod({
       source: Option.fromNullishOr(input.source),
     });
     return Option.getOrNull(selectedItemId);
+  }),
+});
+
+const decodeBraveHeartbeat = Schema.decodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({ connectedAt: Schema.Number, error: Schema.optional(Schema.String) }),
+  ),
+);
+
+export const getBraveCompanionStatus = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.BRAVE_COMPANION_STATUS_CHANNEL,
+  payload: Schema.Void,
+  result: Schema.Struct({
+    state: Schema.Literals(["connected", "waiting", "unavailable"]),
+    folder: Schema.String,
+  }),
+  handler: Effect.fn("desktop.ipc.window.getBraveCompanionStatus")(function* () {
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    const unavailable = { state: "unavailable", folder: "" } as const;
+    if (environment.platform !== "win32") return unavailable;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const base = path.join(environment.homeDirectory, ".stratacode", "brave-companion");
+    const heartbeat = yield* fs.readFileString(path.join(base, "status.json")).pipe(
+      Effect.flatMap(decodeBraveHeartbeat),
+      Effect.orElseSucceed(() => null),
+    );
+    if (!heartbeat || heartbeat.error) return unavailable;
+    const age = (yield* Clock.currentTimeMillis) - heartbeat.connectedAt;
+    const connected = heartbeat.connectedAt > 0 && age >= 0 && age <= 35_000;
+    return {
+      state: connected ? ("connected" as const) : ("waiting" as const),
+      folder: path.join(base, "extension"),
+    };
   }),
 });
 

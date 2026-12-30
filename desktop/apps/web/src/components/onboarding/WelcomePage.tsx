@@ -701,7 +701,13 @@ function AgentsSection({
   const toSetUp = firstClass.filter((provider) => stepOf(provider) !== "done");
   const needsWork = (instanceId: ProviderInstanceId) =>
     toSetUp.some((provider) => provider.instanceId === instanceId);
-  const openId = openSetupAgent(setup.queue, needsWork);
+  const openId = openSetupAgent(
+    setup.queue,
+    needsWork,
+    (id) =>
+      setup.installErrors.has(id) &&
+      toSetUp.some((provider) => provider.instanceId === id && stepOf(provider) === "install"),
+  );
   const missingAgent = toSetUp.some((provider) => {
     const step = stepOf(provider);
     return step === "install" || step === "terminalInstall";

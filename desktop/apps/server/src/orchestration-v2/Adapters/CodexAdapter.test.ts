@@ -182,6 +182,26 @@ describe("CodexAdapter assistant message streaming", () => {
 });
 
 describe("CodexAdapter runtime policy", () => {
+  it.effect("sends the local routing policy only to an Astra turn with app tools", () =>
+    Effect.gen(function* () {
+      for (const hasT3Mcp of [true, false]) {
+        for (const localAstraWorkers of [true, false]) {
+          const turn = yield* CodexAdapter.buildCodexTurnStartParams({
+            nativeThreadId: "astra-root",
+            codexInput: [{ type: "text", text: "test" }],
+            runtimePolicy: { runtimeMode: "full-access", interactionMode: "default", cwd: null },
+            modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-6.3-astra" },
+            hasT3Mcp,
+            localAstraWorkers,
+          });
+          assert.equal(
+            !!turn.additionalContext?.["t3_code_worker_routing"],
+            hasT3Mcp && localAstraWorkers,
+          );
+        }
+      }
+    }),
+  );
   it.effect.each([false, true])(
     "selects native collaboration modes without prompt overrides with hasT3Mcp=%s",
     (hasT3Mcp) =>

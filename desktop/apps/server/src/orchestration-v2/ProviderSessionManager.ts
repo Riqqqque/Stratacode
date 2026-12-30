@@ -1,3 +1,5 @@
+import { ServerConfig } from "../config.ts";
+import { enabledLibrary, applySkillLibrary } from "../provider/skillLibrary.ts";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -13,7 +15,7 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2Run,
   OrchestrationV2RuntimeRequest,
-  type OrchestrationV2Subagent,
+  OrchestrationV2Subagent,
   ProviderDriverKind,
   ProviderInstanceId,
   ProviderSessionId,
@@ -130,12 +132,16 @@ type ProviderRetryItem = ProviderErrorItem & {
 };
 /** Suggestions outlive their sessions, so keep only the most recently updated threads. */
 const MAX_PROMPT_SUGGESTIONS = 256;
-const WORKING_RUN_STATUSES: ReadonlySet<string> = new Set([
+const WORKING_RUN_STATUSES: ReadonlyArray<OrchestrationV2Run["status"]> = [
   "preparing",
   "starting",
   "running",
   "waiting",
-]);
+];
+
+const ACTIVE_SUBAGENT_STATUSES = OrchestrationV2Subagent.fields.status.literals.filter(
+  isOrchestrationV2WorkActive,
+);
 
 /** Matches planDelegatedCompletionDelivery: true while a delegated task's result still wakes the thread. */
 const delegatedTaskWillWake = (records: {
@@ -588,6 +594,9 @@ export const layerWithOptions = (
             Effect.orElseSucceed(() => false),
           );
       // Read per turn, so the feedback instruction follows the setting without a restart.
+      const skillLibrary = Option.getOrUndefined(
+        yield* Effect.serviceOption(ServerConfig),
+      )?.localSkills;
       const agentFeedbackMode = Option.isNone(serverSettings)
         ? Effect.succeed("off" as const)
         : serverSettings.value.getSettings.pipe(
@@ -819,16 +828,26 @@ export const layerWithOptions = (
           },
           tools: McpProviderSessionTools,
         ) {
-          if (Option.isNone(mcpGateway)) return tools;
-          return yield* mcpGateway.value.route({
-            enabled: yield* mcpGatewayEnabled,
-            providerInstanceId,
-            threadId,
-            credentialId: credential.providerSessionId,
-            endpoint: credential.endpoint,
-            authorizationHeader: credential.authorizationHeader,
-            tools,
-          });
+          const routed = Option.isNone(mcpGateway)
+            ? tools
+            : yield* mcpGateway.value.route({
+                enabled: yield* mcpGatewayEnabled,
+                providerInstanceId,
+                threadId,
+                credentialId: credential.providerSessionId,
+                endpoint: credential.endpoint,
+                authorizationHeader: credential.authorizationHeader,
+                tools,
+              });
+          if (!skillLibrary) return routed;
+          const librarySkills = enabledLibrary(skillLibrary, tools.disabledSkills).map(
+            ({ name, path }) => ({ name, path }),
+          );
+          return {
+            ...routed,
+            librarySkills,
+            fingerprint: JSON.stringify([routed.fingerprint, librarySkills]),
+          };
         },
       );
       const gatewaySignInRequiredFor = (threadId: ThreadId) =>
@@ -956,12 +975,23 @@ export const layerWithOptions = (
                 credential.config,
                 tools,
               ),
-              hasPendingWake: projectionStore
-                .getThreadRecords(threadId, ["runs", "subagents"])
-                .pipe(
-                  Effect.map(delegatedTaskWillWake),
-                  Effect.orElseSucceed(() => false),
-                ),
+              hasPendingWake: Effect.gen(function* () {
+                const { subagents } = yield* projectionStore.getThreadRecords(
+                  threadId,
+                  ["subagents"],
+                  { subagentStatuses: ACTIVE_SUBAGENT_STATUSES },
+                );
+                const runIds = subagents.flatMap((task) =>
+                  task.origin === "app_owned" && task.runId !== null ? [task.runId] : [],
+                );
+                if (runIds.length === 0) return false;
+                const { thread, runs } = yield* projectionStore.getThreadRecords(
+                  threadId,
+                  ["runs"],
+                  { runIds },
+                );
+                return delegatedTaskWillWake({ thread, runs, subagents });
+              }).pipe(Effect.orElseSucceed(() => false)),
             });
             reserveMcpCredential(threadId, credential.config.providerSessionId);
             return { mcpCredentialId: credential.config.providerSessionId, issued: true };
@@ -2851,6 +2881,24 @@ export const layerWithOptions = (
           });
         const subscribeEvents = (accept?: SessionSubscriber["accept"]) =>
           makeEventSubscription(eventSubscribers, accept);
+        const withSkills = <
+          T extends
+            | ProviderAdapter.ProviderAdapterTurnInput
+            | ProviderAdapter.ProviderAdapterSteerInput,
+        >(
+          input: T,
+        ) =>
+          Effect.gen(function* () {
+            if (!skillLibrary || runtime.driver === "pi") return input;
+            const session = yield* mcpSessions.read(input.threadId);
+            if (!session?.tools) return input;
+            return yield* applySkillLibrary(
+              input,
+              runtime.driver,
+              skillLibrary,
+              session.tools.disabledSkills,
+            );
+          });
         const turnMetrics = (operation: string, model?: string) =>
           withMetrics({
             counter: providerTurnsTotal,
@@ -3051,7 +3099,11 @@ export const layerWithOptions = (
             busyTurn(input, () =>
               prepareTextCache(input.message.attachments).pipe(
                 Effect.andThen(agentFeedbackMode),
-                Effect.flatMap((agentFeedback) => runtime.startTurn({ ...input, agentFeedback })),
+                Effect.flatMap((agentFeedback) =>
+                  withSkills(input).pipe(
+                    Effect.flatMap((turn) => runtime.startTurn({ ...turn, agentFeedback })),
+                  ),
+                ),
                 turnMetrics("send", input.modelSelection.model),
               ),
             ),
@@ -3114,7 +3166,8 @@ export const layerWithOptions = (
           steerTurn: (input) =>
             observeActivity(providerSessionId, touchActivity(providerSessionId)).pipe(
               Effect.andThen(prepareTextCache(input.message.attachments)),
-              Effect.andThen(runtime.steerTurn(input).pipe(turnMetrics("steer"))),
+              Effect.andThen(withSkills(input)),
+              Effect.flatMap((turn) => runtime.steerTurn(turn).pipe(turnMetrics("steer"))),
             ),
           // A provider starved of memory can stop answering, so no caller may wait on it unbounded.
           interruptTurn: (input) =>
@@ -4046,11 +4099,12 @@ export const layerWithOptions = (
                 // Runs, not the shell's activeRunId: the shell omits silent runs such as idle
                 // compaction. Background work outlives its run and still needs the process.
                 Effect.zipWith(
-                  projectionStore.getThreadRecords(threadId, ["runs"]),
+                  projectionStore.getThreadRecords(threadId, ["runs"], {
+                    runStatuses: WORKING_RUN_STATUSES,
+                  }),
                   projectionStore.getThreadShell(threadId),
                   ({ runs }, shell) =>
-                    runs.some((run) => WORKING_RUN_STATUSES.has(run.status)) ||
-                    (shell?.pendingBackgroundTasks?.length ?? 0) > 0,
+                    runs.length > 0 || (shell?.pendingBackgroundTasks?.length ?? 0) > 0,
                 ).pipe(
                   // An unreadable thread may still be working; never kill it unseen.
                   Effect.orElseSucceed(() => true),

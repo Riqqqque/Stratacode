@@ -1,3 +1,4 @@
+import { handOffWindowsLaunch } from "../updates/WindowsLaunch.ts";
 import { createClerkBridge } from "@clerk/electron";
 import * as NodeURL from "node:url";
 import { storage } from "@clerk/electron/storage";
@@ -141,6 +142,11 @@ export const make = Effect.gen(function* () {
   // Clerk skips the profile lock on macOS. Interrupt before runtime construction because quit is asynchronous.
   if (!(yield* electronApp.requestSingleInstanceLock({ stageLabel, execPath }))) {
     yield* electronApp.quit;
+    return yield* Effect.interrupt;
+  }
+  // Waiting here would keep the old executable locked during the swap.
+  if (environment.platform === "win32" && environment.isPackaged && handOffWindowsLaunch(execPath)) {
+    yield* electronApp.exit(0);
     return yield* Effect.interrupt;
   }
   // Chromium opens these caches at the first event-loop turn, before ready.

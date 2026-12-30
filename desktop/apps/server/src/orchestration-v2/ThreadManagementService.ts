@@ -59,6 +59,7 @@ import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FiberMap from "effect/FiberMap";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -701,6 +702,7 @@ const make = Effect.gen(function* () {
         .pipe(Effect.map((item) => (item === row.item ? row : { ...row, item }))),
     );
   const layerScope = yield* Effect.scope;
+  const pendingSettles = yield* FiberMap.make<ThreadId>();
   const agentScope = yield* AgentScope;
   const legacyImporter = yield* LegacyV1ThreadImporter.LegacyV1ThreadImporter;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
@@ -1144,13 +1146,15 @@ const make = Effect.gen(function* () {
   const steerQueuedRun: ThreadManagementServiceShape["steerQueuedRun"] = Effect.fn(
     "ThreadManagementService.steerQueuedRun",
   )(function* (input) {
-    const target = yield* orchestrator.getThreadRecords(input.threadId, [
-      "runs",
-      "providerTurns",
-      "runtimeRequests",
-      "providerThreads",
-      "providerSessions",
-    ]);
+    const target = yield* orchestrator.getThreadRecords(
+      input.threadId,
+      ["runs", "providerTurns", "runtimeRequests", "providerThreads", "providerSessions"],
+      {
+        runStatuses: ["running"],
+        runningProviderTurnsOnly: true,
+        runtimeRequestStatuses: ["pending"],
+      },
+    );
     const steerableRun = latestSteerableRun(target);
     // Early exits only; the orchestrator decides again under the thread lock.
     if (steerableRun === undefined) return false;
@@ -1690,11 +1694,12 @@ const make = Effect.gen(function* () {
   )(function* (input) {
     const shell = input.byOwnAgent ? yield* orchestrator.getThreadShell(input.threadId) : null;
     if (shell != null && shell.activeRunId !== null) {
+      // A repeated request supersedes the previous listener for this thread.
       yield* settleAfterRun({
         projectId: shell.projectId,
         threadId: shell.id,
         runId: shell.activeRunId,
-      }).pipe(Effect.ignoreCause({ log: true }), Effect.forkIn(layerScope));
+      }).pipe(Effect.ignoreCause({ log: true }), FiberMap.run(pendingSettles, shell.id));
       return { settlesWhenTurnEnds: true } as const;
     }
     const result = yield* dispatch({
@@ -2201,6 +2206,17 @@ const make = Effect.gen(function* () {
           : [],
       ),
     );
+    // A coordinator can have thousands of finished children; checking each one costs several reads.
+    const idleChildThreadIds = new Set(
+      subagents.some(
+        (task) =>
+          task.origin === "app_owned" &&
+          task.childThreadId !== null &&
+          !activeChildThreadIds.has(task.childThreadId),
+      )
+        ? yield* orchestrator.listIdleAppOwnedChildThreadIds(input.threadId)
+        : [],
+    );
     const stoppedChildThreadIds = new Set<ThreadId>();
     for (const task of subagents) {
       if (task.origin !== "app_owned") continue;
@@ -2243,6 +2259,7 @@ const make = Effect.gen(function* () {
       // Follow-up tasks reuse a child thread; walk its subtree only once.
       if (stoppedChildThreadIds.has(threadId)) continue;
       stoppedChildThreadIds.add(threadId);
+      if (idleChildThreadIds.has(threadId) && !activeChildThreadIds.has(threadId)) continue;
       yield* Effect.gen(function* () {
         let shouldStop = activeChildThreadIds.has(threadId);
         let hasAppOwnedChildren = true;
@@ -2253,9 +2270,19 @@ const make = Effect.gen(function* () {
             {
               turnItemTypes: ["command_execution", "dynamic_tool", "subagent", "link_request"],
               turnItemStatuses: ["pending", "running", "waiting"],
+              stopRunIds: [],
             },
           );
-          shouldStop = childNeedsStop(child);
+          // Open work of a rolled-back run doesn't count, so load the runs these items belong to.
+          const loadedRunIds = new Set(child.runs.map((run) => run.id));
+          const itemRunIds = child.turnItems.flatMap((item) =>
+            item.runId === null || loadedRunIds.has(item.runId) ? [] : [item.runId],
+          );
+          const { runs: itemRuns } =
+            itemRunIds.length === 0
+              ? { runs: [] }
+              : yield* orchestrator.getThreadRecords(threadId, ["runs"], { runIds: itemRunIds });
+          shouldStop = childNeedsStop({ ...child, runs: [...itemRuns, ...child.runs] });
           hasAppOwnedChildren = child.subagents.some(
             (childTask) => childTask.origin === "app_owned",
           );

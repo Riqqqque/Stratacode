@@ -137,7 +137,9 @@ export function getPortableUpdateView(
         state.status === "up-to-date"
           ? resolve(msg("Up to date"))
           : resolve(msg("Update Stratacode")),
-      label: checking ? resolve(msg("Checking…")) : resolve(msg("Check, update & restart")),
+      label: checking
+        ? resolve(msg("Update & restart if available"))
+        : resolve(msg("Check, update & restart")),
       detail:
         (state.status === "error" && state.message?.trim()) ||
         resolve(
@@ -145,7 +147,7 @@ export function getPortableUpdateView(
             "If a newer version is available, download it and restart when idle. Active chats postpone installation until you quit. Finish terminal commands first.",
           ),
         ),
-      canStart: !checking,
+      canStart: true,
     };
   }
   if (state.status !== "manual" || !state.availableVersion) return null;

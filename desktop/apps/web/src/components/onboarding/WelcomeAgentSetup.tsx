@@ -295,6 +295,7 @@ export function useWelcomeSetup({
     }
     setInstalls((current) => withEntry(current, instanceId, result.value));
     let seen = false;
+    let latest = result.value;
     // Start can answer with a finished state, when there was nothing to run.
     const outcome = !isInstallRunning(result.value)
       ? installOutcome(result.value, null)
@@ -304,6 +305,7 @@ export function useWelcomeSetup({
           settle: (current) => {
             if (current?.operationId === result.value.operationId) {
               seen = true;
+              latest = current;
               return installOutcome(result.value, current);
             }
             // Antigravity's stream goes back to its managed runtime once this operation ends, so the
@@ -313,7 +315,12 @@ export function useWelcomeSetup({
           signal,
         });
     // A finished install leaves the row to the agent's status; a failed one keeps its message.
+    if (signal.aborted) return false;
     if (outcome === true) setInstalls((current) => withEntry(current, instanceId, undefined));
+    else if (latest.phase === "failed") {
+      const message = latest.message ?? gt`Could not install.`;
+      setInstallErrors((current) => withEntry(current, instanceId, message));
+    }
     return outcome === true;
   };
 
@@ -574,6 +581,7 @@ export function SetupAgentRow({
 
   if (!open) {
     const installing = isInstallRunning(install);
+    const failure = phase === "install" ? setup.installErrors.get(instanceId) : undefined;
     const installedLine =
       phase === "signIn" || phase === "terminalSignIn"
         ? gt`Installed · up next`
@@ -590,6 +598,10 @@ export function SetupAgentRow({
         null)
       ) : phase === "wait" ? (
         gt`Checking…`
+      ) : failure ? (
+        <span role="status" className="text-destructive">
+          {failure}
+        </span>
       ) : waiting ? (
         installedLine
       ) : phase === "install" || phase === "terminalInstall" ? (

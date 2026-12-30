@@ -1,4 +1,4 @@
-import { trimUnescapedCliArgEdges } from "@t3tools/contracts";
+import { OPENROUTER_CHAT_PREFIX, trimUnescapedCliArgEdges } from "@t3tools/contracts";
 import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -244,7 +244,19 @@ export const materializePiT3McpExtension = Effect.fn("materializePiT3McpExtensio
         const stagingDir = yield* fs.makeTempDirectoryScoped({ directory: cacheDir });
         const staging = `${stagingDir.replace(/\\/g, "/")}/${PI_T3_MCP_EXTENSION_FILENAME}`;
         yield* fs.writeFileString(staging, PI_T3_MCP_EXTENSION_SOURCE);
-        yield* fs.rename(staging, dest).pipe(Effect.retry({ times: 3 }));
+        // A parallel launch may already have installed this exact bridge. On Windows
+        // a reader can temporarily prevent replacing that file even with identical bytes.
+        yield* fs.rename(staging, dest).pipe(
+          Effect.catch((error) =>
+            fs.readFileString(dest).pipe(
+              Effect.orElseSucceed(() => ""),
+              Effect.flatMap((current) =>
+                current === PI_T3_MCP_EXTENSION_SOURCE ? Effect.void : Effect.fail(error),
+              ),
+            ),
+          ),
+          Effect.retry({ times: 3 }),
+        );
       }),
     );
   }
@@ -276,6 +288,7 @@ export function buildPiRpcLaunch(input: {
       : input.launchArgs;
   const launchArgs =
     input.disableTools === true ? withoutToolSelectionArgs(extensionSafeArgs) : extensionSafeArgs;
+  const library = input.mcpSession?.tools?.librarySkills;
   const args = [
     "--mode",
     "rpc",
@@ -284,7 +297,16 @@ export function buildPiRpcLaunch(input: {
       : input.sessionPath !== undefined
         ? ["--session", input.sessionPath]
         : []),
-    ...launchArgs,
+    ...(library
+      ? [
+          ...launchArgs.filter(
+            (arg, i) =>
+              arg !== "--skill" && !arg.startsWith("--skill=") && launchArgs[i - 1] !== "--skill",
+          ),
+          "--no-skills",
+          ...library.flatMap((skill) => ["--skill", skill.path]),
+        ]
+      : launchArgs),
     ...(input.shortLived === true && !launchArgs.includes("--offline") ? ["--offline"] : []),
     // Restrictions must follow launch args so user flags cannot re-enable unattended tools/extensions.
     ...(input.disableExtensions === true ? ["--no-extensions"] : []),
@@ -298,6 +320,19 @@ export function buildPiRpcLaunch(input: {
     args.push("--extension", input.extensionPath);
   }
   const environment = { ...input.environment };
+  // Managed OpenRouter launches use --no-extensions. Load only Pi's built-in discovery
+  // alongside the bridge, without enabling arbitrary user or project extensions.
+  delete environment.T3_PI_MANAGED_OPENROUTER;
+  if (
+    hasT3Mcp &&
+    !input.disableTools &&
+    input.mcpSession?.providerInstanceId.startsWith(OPENROUTER_CHAT_PREFIX)
+  ) {
+    environment.T3_PI_MANAGED_OPENROUTER = "1";
+    if (!hasExplicitExtension(args, "builtin:tool-search")) {
+      args.push("--extension", "builtin:tool-search");
+    }
+  }
   // MCP credentials belong to this T3 session; discard inherited server/parent credentials.
   delete environment[T3_MCP_URL_ENV];
   delete environment[T3_MCP_BEARER_ENV];

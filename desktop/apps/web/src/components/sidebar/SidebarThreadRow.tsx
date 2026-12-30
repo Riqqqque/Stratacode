@@ -13,6 +13,7 @@ import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePull
 import { useDeadlinePassed } from "~/hooks/useDeadline";
 import { resolveThreadCurrentPullRequestLink } from "@t3tools/client-runtime/thread-pull-requests";
 import { useDraggable } from "@dnd-kit/core";
+import { SidebarIcon } from "./SidebarIconPicker";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
@@ -887,6 +888,8 @@ type SidebarThreadRowProps = {
   pinningSupported: boolean;
   multiplePullRequestsSupported: boolean;
   isPinned: boolean;
+  folderPinned?: boolean;
+  customIconName?: string | undefined;
   sortable?: SortableThreadRowBag | undefined;
   dropVerb: SidebarDropVerb | null;
   dragOverPinned: boolean;
@@ -1517,7 +1520,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   ) : null;
   const showPin =
     props.isPinned && (!sortable?.isDragging || (props.dragOverPinned && props.dropVerb === null));
-  const pinIndicator = showPin ? (
+  const customIcon = props.customIconName ? <SidebarIcon name={props.customIconName} /> : null;
+  const pinIndicator = props.folderPinned ? (
+    <PinIcon
+      role="img"
+      aria-label={gt`Pinned in project`}
+      className="size-3 shrink-0 text-primary/80"
+    />
+  ) : showPin ? (
     props.pinningSupported && canOperateThread && !sortable?.isDragging ? (
       <SharedTooltipTrigger
         render={
@@ -1903,7 +1913,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         {...sortableRootProps}
         {...(fileDropHandlers ?? {})}
         className={cn(
-          "list-none",
+          "list-none data-[folder-drop=before]:shadow-[inset_0_2px_var(--primary)] data-[folder-drop=after]:shadow-[inset_0_-2px_var(--primary)]",
           !outline && !projectChild && skipOffscreenClassName,
           projectChild && "relative ps-[2.125rem]",
           sortable?.isDragging && "relative z-20",
@@ -1991,6 +2001,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         >
           {/* `contents` keeps one-line rows a single flex row. */}
           <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
+            {customIcon}
             {draftIndicator}
             {title}
             {outline ? (
@@ -2239,6 +2250,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 LINE_BADGE_ROOM_CLASS_NAME,
               )}
             >
+              {customIcon}
               {draftIndicator}
               {renderLine("top", topTokens.slice(0, leadingTopTokens))}
               {/* Left of the status slot, the pin would slide when hover swaps the
@@ -2371,6 +2383,7 @@ const scrollHighlightedResultIntoView = (node: HTMLLIElement | null) => {
 };
 
 export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props: {
+  customIconName?: string | undefined;
   isSettled: boolean;
   thread: SidebarThreadSummary;
   project: EnvironmentProject | null;
@@ -2540,6 +2553,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
       >
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="flex min-w-0 items-center gap-2.5">
+            {props.customIconName ? <SidebarIcon name={props.customIconName} /> : null}
             <span
               ref={isRegeneratingTitle ? observeVisibleAnimation : undefined}
               className={cn(

@@ -24,7 +24,12 @@ import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { useSidebarMobile } from "../ui/sidebar";
 import { readUsagePagePreferences, saveUsagePagePreferences } from "../usage/usagePagePreferences";
-import { forecastLabel, subscriptionForecast } from "../usage/subscriptionForecast";
+import { useSidebarForecasts } from "../usage/useSidebarForecasts";
+import {
+  compactLimitTime,
+  forecastLabel,
+  subscriptionForecast,
+} from "../usage/subscriptionForecast";
 import { sidebarPlans, sidebarWindow, type SidebarPlan } from "./SidebarPlanUsage.logic";
 
 function PlanRow({
@@ -58,11 +63,7 @@ function PlanRow({
     const forecast = subscriptionForecast(window, plan.checkedAt, now);
     return { window, value, reset, forecast, estimate: forecastLabel(forecast, now, m) };
   });
-  const firstRisk = rows
-    .flatMap(({ window, forecast, estimate }) =>
-      forecast?.kind === "earlyLimit" ? [{ label: window.label, at: forecast.at, estimate }] : [],
-    )
-    .sort((a, b) => a.at - b.at)[0];
+  const [showForecasts] = useSidebarForecasts();
   const checked = new Date(plan.checkedAt).toLocaleString(undefined, {
     dateStyle: "short",
     timeStyle: "short",
@@ -83,6 +84,9 @@ function PlanRow({
               {estimate && value ? <span className="block opacity-80">{estimate}</span> : null}
             </span>
           ))}
+          {rows.some(({ forecast }) => forecast?.kind === "earlyLimit") ? (
+            <span className="opacity-80">{gt`Estimated time until you run out at your average pace since the last reset. Slowing down extends it.`}</span>
+          ) : null}
           <span className="opacity-75">
             {gt`Usage limits`} · {checked}
           </span>
@@ -112,43 +116,46 @@ function PlanRow({
               className="size-3 shrink-0 text-muted-foreground transition-transform group-hover/plan:translate-x-0.5 motion-reduce:transition-none"
             />
           </span>
-          {rows.map(({ window, value }) => (
+          {rows.map(({ window, value, forecast, estimate }) => (
             <span
               key={window.id}
               className="grid w-full grid-cols-[minmax(0,1fr)_minmax(2rem,1.35fr)_2.25rem] items-center gap-2 text-2xs leading-4 tabular-nums"
             >
               <span className="truncate text-muted-foreground">{window.label}</span>
-              <span
-                aria-hidden
-                className="h-1 overflow-hidden rounded-full bg-sidebar-foreground/10"
-              >
-                {value ? (
+              <span className="flex min-w-0 items-center gap-1.5">
+                {showForecasts && forecast?.kind === "earlyLimit" ? (
                   <span
-                    style={{ width: value.percent + "%" }}
-                    className={cn(
-                      "block h-full rounded-full transition-[width] duration-300 motion-reduce:transition-none",
-                      stale
-                        ? "bg-muted-foreground"
-                        : value.remaining <= 10
-                          ? "bg-destructive"
-                          : value.remaining <= 20
-                            ? "bg-warning"
-                            : "bg-success",
-                    )}
-                  />
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-3xs text-warning"
+                    aria-label={estimate ?? undefined}
+                  >
+                    <Clock3Icon className="size-3" aria-hidden />
+                    {compactLimitTime(forecast.at - now, m)}
+                  </span>
                 ) : null}
+                <span
+                  aria-hidden
+                  className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-sidebar-foreground/10"
+                >
+                  {value ? (
+                    <span
+                      style={{ width: value.percent + "%" }}
+                      className={cn(
+                        "block h-full rounded-full transition-[width] duration-300 motion-reduce:transition-none",
+                        stale
+                          ? "bg-muted-foreground"
+                          : value.remaining <= 10
+                            ? "bg-destructive"
+                            : value.remaining <= 20
+                              ? "bg-warning"
+                              : "bg-success",
+                      )}
+                    />
+                  ) : null}
+                </span>
               </span>
               <span className="text-end font-medium">{value ? value.percent + "%" : "…"}</span>
             </span>
           ))}
-          {firstRisk ? (
-            <span className="flex items-start gap-1 text-2xs text-warning">
-              <Clock3Icon className="mt-0.5 size-3 shrink-0" aria-hidden />
-              <span>
-                {firstRisk.label} · {firstRisk.estimate}
-              </span>
-            </span>
-          ) : null}
         </button>
       }
     />

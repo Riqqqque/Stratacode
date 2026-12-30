@@ -41,7 +41,7 @@ type AgentStartHook = (
     systemPromptOptions?: { sections?: Record<string, string> | null; forceSystemPrompt?: string };
   },
   ctx: {
-    model?: { api: string };
+    model?: { api: string; provider?: string; id?: string };
     ui: { notify: (message: string, severity: string) => void };
   },
 ) => Promise<{ systemPrompt: string } | undefined>;
@@ -55,6 +55,7 @@ function activatesOnRegistration(tool: RegisteredTool) {
 export async function loadMcpBridge(
   options: {
     readonly modern?: boolean;
+    readonly managedOpenRouter?: boolean;
     readonly browserToolsAvailable?: boolean;
     readonly result?: unknown;
     readonly toolSearchAvailable?: boolean;
@@ -104,6 +105,7 @@ export async function loadMcpBridge(
   await NodeVM.runInNewContext(`${source}\nt3McpExtension(pi)`, {
     process: {
       env: {
+        T3_PI_MANAGED_OPENROUTER: options.managedOpenRouter ? "1" : undefined,
         T3_MCP_BROWSER_TOOLS: options.browserToolsAvailable ? "1" : "0",
         T3_MCP_URL: "http://fixture.invalid/mcp",
         T3_MCP_BEARER_TOKEN: "fixture-token",

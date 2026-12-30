@@ -6935,7 +6935,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         }),
     );
 
-    it.effect("returns refreshed upstream status while repacking fetched objects", (ctx) =>
+    it.effect("returns status during background repack and honors bigFileThreshold", (ctx) =>
       Effect.gen(function* () {
         if (!gitAtLeast(41))
           return ctx.skip("Needs Git 2.41 or later for a safe geometric repack.");
@@ -6945,19 +6945,63 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         yield* git(remote, ["init", "--bare"]);
         yield* git(cwd, ["remote", "add", "origin", remote]);
         yield* git(cwd, ["push", "-u", "origin", initialBranch]);
-        // A fetch of 100 objects or more leaves a pack, as each of these commits does.
-        const pileUpPacks = Effect.forEach(Array.from({ length: 51 }), () =>
-          git(cwd, ["commit", "--allow-empty", "-m", "fetched"]).pipe(
-            Effect.andThen(git(cwd, ["repack", "-d", "-q"])),
-          ),
-        );
+        // Each checkpoint closes one pack. Keep all 51 as packs instead of
+        // converting small imports to loose objects, using one Git process.
+        const pileUpPacks = (batch: string) =>
+          gitWithStdin(
+            cwd,
+            ["-c", "fastimport.unpackLimit=0", "fast-import", "--quiet"],
+            Array.from({ length: 51 }, (_, index) => {
+              const blob = `${batch}-${index}`;
+              return `blob\ndata ${Buffer.byteLength(blob)}\n${blob}\ncheckpoint\n`;
+            }).join(""),
+          );
         const packCount = git(cwd, ["count-objects", "-v"]).pipe(
           Effect.map((stdout) => Number(stdout.match(/^packs: (\d+)$/m)?.[1])),
         );
+        // Each pair needs distinct content. A 6 MiB prefix of a 17 MiB blob
+        // can otherwise delta against the larger blob instead of its partner.
+        const file = NodePath.join(yield* makeTmpDir("git-versions-"), "version");
+        const addVersions = (line: string) =>
+          Effect.gen(function* () {
+            const ids: string[] = [];
+            for (const size of [64 * 1024, 6 * 1024 * 1024, 17 * 1024 * 1024]) {
+              for (const version of ["1", "2"]) {
+                NodeFS.writeFileSync(
+                  file,
+                  Buffer.alloc(size, `${size}:${line}`).fill(version, 0, 1),
+                );
+                ids.push(yield* git(cwd, ["hash-object", "-w", "--no-filters", file]));
+              }
+            }
+            return ids;
+          });
+        const checkDeltas = (ids: string[], largeDeltas: number) =>
+          Effect.gen(function* () {
+            const dir = NodePath.join(cwd, ".git", "objects", "pack");
+            const packs = NodeFS.readdirSync(dir).filter((name) => name.endsWith(".idx"));
+            const listing = yield* git(cwd, [
+              "verify-pack",
+              "-v",
+              ...packs.map((name) => NodePath.join(dir, name)),
+            ]);
+            const rows = listing.split("\n").map((row) => row.trim().split(/\s+/));
+            // Only delta records have two extra fields for depth and base.
+            const deltas = ids.map((id, index) => {
+              const row = rows.find(([oid]) => oid === id);
+              assert.equal(row?.[1], "blob");
+              if (row?.length === 7) assert.equal(row[6], ids[index ^ 1]);
+              return row?.length === 7;
+            });
+            assert.lengthOf(deltas.slice(0, 2).filter(Boolean), 1);
+            assert.lengthOf(deltas.slice(2, 4).filter(Boolean), 1);
+            assert.lengthOf(deltas.slice(4).filter(Boolean), largeDeltas);
+          });
         const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
         const repackStarted = yield* Deferred.make<void>();
         const releaseRepack = yield* Deferred.make<void>();
         const repackExits = yield* Queue.unbounded<number>();
+        const repackOptions: string[][] = [];
         const spawner = ChildProcessSpawner.make((command) =>
           Effect.gen(function* () {
             if (
@@ -6966,6 +7010,13 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
             ) {
               return yield* delegate.spawn(command);
             }
+            repackOptions.push(
+              command.args
+                .map(String)
+                .filter((arg) =>
+                  /^(core\.bigFileThreshold|pack\.(windowMemory|threads))=/i.test(arg),
+                ),
+            );
             yield* Deferred.succeed(repackStarted, undefined);
             yield* Deferred.await(releaseRepack);
             const handle = yield* delegate.spawn(command);
@@ -6979,27 +7030,42 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         );
 
-        yield* pileUpPacks;
+        yield* git(cwd, ["commit", "--allow-empty", "-m", "fetched"]);
+        yield* pileUpPacks("first");
+        assert.equal(yield* packCount, 51);
         yield* git(cwd, ["push", "origin", "HEAD"]);
         yield* git(cwd, ["reset", "--hard", "HEAD~1"]);
         yield* git(cwd, ["update-ref", `refs/remotes/origin/${initialBranch}`, "HEAD"]);
 
+        const defaultVersions = yield* addVersions("first\n");
         const status = yield* driver.statusDetailsRemote(cwd).pipe(Effect.forkChild);
         yield* Deferred.await(repackStarted);
         assert.equal((yield* Fiber.join(status)).behindCount, 1);
         yield* Deferred.succeed(releaseRepack, undefined);
         assert.equal(yield* Queue.take(repackExits), 0);
         assert.isAtMost(yield* packCount, 2);
+        assert.deepEqual(repackOptions[0], [
+          "core.bigFileThreshold=16m",
+          "pack.windowMemory=16m",
+          "pack.threads=1",
+        ]);
+        yield* checkDeltas(defaultVersions, 0);
 
         // A repack that cannot get under the limit must not run again on every poll.
-        yield* pileUpPacks;
+        yield* pileUpPacks("second");
         yield* TestClock.adjust("1 minute");
         yield* driver.statusDetailsRemote(cwd);
         assert.isAtLeast(yield* packCount, 51);
+        yield* git(cwd, ["config", "core.bigFileThreshold", "100m"]);
+        yield* git(cwd, ["config", "pack.windowMemory", "64m"]);
+        yield* git(cwd, ["config", "pack.threads", "2"]);
+        const configuredVersions = yield* addVersions("second\n");
         yield* TestClock.adjust("1 hour");
         yield* driver.statusDetailsRemote(cwd);
         assert.equal(yield* Queue.take(repackExits), 0);
         assert.isAtMost(yield* packCount, 2);
+        assert.deepEqual(repackOptions[1], []);
+        yield* checkDeltas(configuredVersions, 1);
         yield* git(cwd, ["fsck", "--strict"]);
       }),
     );

@@ -11,7 +11,6 @@ import { EMPTY_SERVER_PROVIDERS, providersIgnoringCheckedAtAtom } from "~/state/
 import { textDirection } from "~/textDirection";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { ProviderInstanceIcon } from "./chat/ProviderInstanceIcon";
-import { ProjectFavicon } from "./ProjectFavicon";
 import { ThreadHoverCard } from "./ThreadHoverCard";
 import { ThreadPullRequestsMiniList } from "./ThreadStatusIndicators";
 import { MiddleTruncate } from "./ui/middle-truncate";
@@ -26,7 +25,6 @@ export function ThreadChipHoverCard(props: {
   threadRef: ScopedThreadRef;
   title: string;
   project: ChipProject | null;
-  iconFallbacks: ReadonlyArray<ChipProject>;
   unreadable: boolean;
 }) {
   const gt = useGT();
@@ -67,11 +65,6 @@ export function ThreadChipHoverCard(props: {
     >
       {props.project ? (
         <div className="flex min-w-0 items-center gap-2">
-          <ProjectFavicon
-            project={props.project}
-            fallbackProjects={props.iconFallbacks}
-            className="size-3 shrink-0"
-          />
           <div
             className="min-w-0 truncate text-foreground/75"
             dir={textDirection(props.project.title)}

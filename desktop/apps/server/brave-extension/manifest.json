@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Stratacode for Brave",
+  "description": "Share one tab, one chat, or allow all your Stratacode chats to control regular web tabs in Brave.",
+  "version": "1.2.0",
+  "incognito": "not_allowed",
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "permissions": ["activeTab", "scripting", "alarms", "storage"],
+  "host_permissions": ["http://127.0.0.1:47863/*"],
+  "background": { "service_worker": "worker.js", "type": "module" },
+  "action": { "default_popup": "popup.html", "default_title": "Stratacode browser access" }
+}

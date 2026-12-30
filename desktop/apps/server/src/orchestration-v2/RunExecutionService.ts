@@ -1,3 +1,6 @@
+import { ServerConfig } from "../config.ts";
+import { enabledLibrary } from "../provider/skillLibrary.ts";
+import { applyThreadToolOverrides } from "@t3tools/shared/agentTools";
 import { makeAssistantStreamingFilter } from "./assistantStreaming.ts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
@@ -810,6 +813,9 @@ export const layer: Layer.Layer<
   Effect.gen(function* () {
     const scope = yield* Effect.scope;
     const launches = yield* DelegateLaunches.DelegateLaunches;
+    const localSkills = Option.getOrUndefined(
+      yield* Effect.serviceOption(ServerConfig),
+    )?.localSkills;
     const roleService = Option.getOrUndefined(yield* Effect.serviceOption(TextGeneration));
     const checkpointService = yield* CheckpointService.CheckpointServiceV2;
     const viewers = yield* ThreadViewers;
@@ -1390,6 +1396,15 @@ export const layer: Layer.Layer<
               cwd: input.checkpointScope.cwd,
               prompt: input.message.text,
               prepare: roleService?.prepareRole,
+              ...(localSkills
+                ? {
+                    library: enabledLibrary(
+                      localSkills,
+                      applyThreadToolOverrides(resolvedSettings, input.appThread.toolOverrides)
+                        .disabledSkills,
+                    ),
+                  }
+                : {}),
               publish,
               active,
             };

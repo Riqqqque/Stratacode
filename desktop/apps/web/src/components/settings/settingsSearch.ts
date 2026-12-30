@@ -869,6 +869,12 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "sidebar-usage-estimates",
+    title: msg("Sidebar usage estimates"),
+    to: "/settings/general",
+    searchTerms: [msg("forecast subscription allowance time remaining limit pace countdown")],
+  },
+  {
     id: "usage-limits-show-used",
     title: msg("Show usage consumed"),
     to: "/settings/general",
@@ -1300,7 +1306,11 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Agent browser access"),
     to: "/settings/browser",
     scope: "project-defaults",
-    searchTerms: [msg("allow disable enable open drive preview tools sessions project override")],
+    searchTerms: [
+      msg(
+        "allow disable enable open drive preview tools sessions project override Brave companion extension share tab",
+      ),
+    ],
   },
   {
     id: "device-sources",

@@ -119,6 +119,7 @@ import { isMacPlatform } from "~/lib/utils";
 import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
 import { useSidebarPendingFileDropStore } from "../sidebarPendingFileDropStore";
+import { SidebarIcon, SidebarIconPicker } from "./sidebar/SidebarIconPicker";
 import { SidebarFolderDrop } from "./sidebar/SidebarFolderDrop";
 import {
   isSubfolderOfRepositoryGroup,
@@ -151,7 +152,17 @@ import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerAdvanceToNextThread } from "../advanceToNextThread";
 import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAndAdvance";
 import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
-import { useClientSettings } from "../hooks/useSettings";
+import { useClientSettings, updateClientSettings } from "../hooks/useSettings";
+import {
+  ProjectChatOrders,
+  projectChatOrderKey,
+  orderFolderChats,
+  setFolderPin,
+  moveFolderChat,
+  insertionIndex,
+  type DropSide,
+  type ChatOrders,
+} from "./sidebar/projectChatOrder";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import {
@@ -368,6 +379,7 @@ export const sidebarProviderEntriesAtom = Atom.make((get) => {
 }).pipe(Atom.withLabel("sidebar-provider-entries"));
 
 // Most sidebar renders, such as each environment's reconnect, leave a row's props unchanged.
+const SidebarIcons = Schema.Record(Schema.String, Schema.String);
 const MemoSortableThreadRow = memo(SortableThreadRow);
 
 // Rows call the strategy only while dragging, so between drags one fixed strategy keeps them still.
@@ -518,6 +530,7 @@ function resolveDraggedSettledOrder(
 
 // Separate hooks cache maps independently of later Sidebar hooks and preserve dnd-kit inputs.
 function useSidebarThreads(input: {
+  readonly chatOrders: ChatOrders;
   readonly projectScopeKey: string | null;
   readonly scopedProjectKeys: ReadonlySet<string> | null;
   readonly serverConfigs: ReadonlyMap<EnvironmentId, EnvironmentServerConfig>;
@@ -631,18 +644,24 @@ function useSidebarThreads(input: {
     visibleSnoozedThreads,
     visibleWorkingThreads,
   } = shelves;
+  const savedOrders = new Map(input.chatOrders.map((entry) => [entry.project, entry]));
   const projectFolders =
     folderGroups === null
       ? null
       : groupSidebarThreadsByProject(folderGroups, activeThreads, keepEmpty).map((folder) => {
+          const sorted = orderFolderChats(
+            folder.threads,
+            savedOrders.get(folder.group.projectKey),
+            threadShellKey,
+          );
           const collapsed =
             !folder.group.isScratch &&
             !resolveProjectExpanded(projectExpandedById, sidebarFolderExpansionKeys(folder.group));
           return {
             group: folder.group,
             collapsed,
-            threads: collapsed ? EMPTY_THREADS : folder.threads,
-            hiddenThreads: collapsed ? folder.threads : EMPTY_THREADS,
+            threads: collapsed ? EMPTY_THREADS : sorted,
+            hiddenThreads: collapsed ? sorted : EMPTY_THREADS,
           };
         });
   const orderedThreads = [
@@ -1168,6 +1187,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const dragSensorRef = useRef<SidebarPointerSensor | null>(null);
   const contextDragKeyRef = useRef<string | null>(null);
   const folderMoveRowRef = useRef<HTMLElement | null>(null);
+  const chatDropRowRef = useRef<HTMLElement | null>(null);
   const dragScrollRef = useRef<{
     readonly viewport: Element;
     readonly top: number;
@@ -1363,17 +1383,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     draggedProjectKey === null
       ? undefined
       : projectGroups.find((group) => group.projectKey === draggedProjectKey);
-  const dropProject = useStableCallback((target: SidebarProjectSnapshot) => {
-    if (!draggedProject) return;
-    useUiStateStore
-      .getState()
-      .reorderProjects(
-        projectGroups,
-        projectGroups.indexOf(draggedProject),
-        projectGroups.indexOf(target),
-      );
-    setDraggedProjectKey(null);
-  });
   const startThreadInProjectFolder = useStableCallback((group: SidebarProjectSnapshot) => {
     if (isMobile) setOpenMobile(false);
     const [entry] = buildSidebarProjectPickerEntries({
@@ -1386,6 +1395,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const target = entry?.targetProject ?? group;
     void handleNewThread(scopeProjectRef(target.environmentId, target.id));
   });
+  const [icons, setIcons] = useLocalStorage<typeof SidebarIcons.Type, typeof SidebarIcons.Type>(
+    "stratacode:sidebar:icons",
+    {},
+    SidebarIcons,
+  );
+  const [iconTarget, setIconTarget] = useState<string | null>(null);
   const handleProjectFolderContextMenu = useStableCallback(
     (
       group: SidebarProjectSnapshot,
@@ -1399,6 +1414,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           api.contextMenu.show(
             [
               { id: "new-thread", label: gt`New thread` },
+              {
+                id: "choose-icon",
+                label: icons[`project:${group.projectKey}`] ? gt`Change icon` : gt`Choose icon`,
+              },
               { id: "copy-path", label: gt`Copy path` },
               ...(canPinProject(group)
                 ? [
@@ -1415,6 +1434,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         );
         if (clicked._tag === "Failure") return;
         switch (clicked.value) {
+          case "choose-icon":
+            setIconTarget(`project:${group.projectKey}`);
+            return;
           case "new-thread":
             startThreadInProjectFolder(group);
             return;
@@ -1433,6 +1455,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
 
+  const [chatOrders, setChatOrders] = useLocalStorage<ChatOrders, ChatOrders>(
+    projectChatOrderKey,
+    [],
+    ProjectChatOrders,
+  );
   const [alphabeticalProjects, setAlphabeticalProjects] = useLocalStorage(
     "stratacode:sidebar:alphabetical-projects",
     false,
@@ -1453,6 +1480,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         }),
     );
   }
+  const dropProject = useStableCallback((target: SidebarProjectSnapshot, side: DropSide) => {
+    if (!draggedProject) return;
+    const from = sortedProjects.findIndex(
+      (group) => group.projectKey === draggedProject.projectKey,
+    );
+    const to = insertionIndex(
+      from,
+      sortedProjects.findIndex((group) => group.projectKey === target.projectKey),
+      side,
+    );
+    if (from !== to) {
+      useUiStateStore.getState().reorderProjects(sortedProjects, from, to);
+      if (!manualProjectOrder) void updateClientSettings({ sidebarProjectSortOrder: "manual" });
+      if (alphabeticalProjects) setAlphabeticalProjects(false);
+    }
+    setDraggedProjectKey(null);
+  });
   const {
     pinnedThreads,
     draggableThreadKeys,
@@ -1490,6 +1534,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     pinnedKeys,
     activeKeys,
   } = useSidebarThreads({
+    chatOrders,
     projectScopeKey,
     scopedProjectKeys,
     serverConfigs,
@@ -1506,6 +1551,23 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     keepEmptyFolders: (group) => !group.archived,
   });
 
+  const folderByChat = new Map<
+    string,
+    { project: string; keys: readonly string[]; pins: ReadonlySet<string>; scratch: boolean }
+  >();
+  const pinsByFolder = new Map(chatOrders.map((entry) => [entry.project, new Set(entry.pinned)]));
+  for (const folder of projectFolders ?? []) {
+    const project = folder.group.projectKey;
+    const keys = folder.threads.map(threadShellKey);
+    const group = {
+      project,
+      keys,
+      pins: pinsByFolder.get(project) ?? new Set<string>(),
+      scratch: !!folder.group.isScratch,
+    };
+    for (const key of keys) folderByChat.set(key, group);
+  }
+  const folderByChatRef = useRef(folderByChat);
   const setThreadGroups = useSetThreadGroups();
   const { outlines, groupOutlines, groupOutlinesByGroup, toggleGroup, orderedThreadKeys } =
     useSidebarOutlines({
@@ -2030,17 +2092,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     };
   };
 
-  const attachTreeRef = (node: HTMLUListElement) => {
+  // Reattaching runs cleanup and cancels an in-flight drag, including on its first move.
+  const attachTreeRef = useStableCallback((node: HTMLUListElement) => {
     const detachMotion = attachListMotionRef(node);
     const detachTree = attachSidebarTree(node);
     return () => {
       detachTree?.();
       detachMotion();
     };
-  };
+  });
 
-  // Folder rows drag out to the composer or onto another project's folder. Folders own their
-  // order, so nothing sorts in the list.
+  // Folder rows reorder within their own list, not across the global shelves.
   const isContextDrag =
     projectFolders !== null ||
     dragState?.contextDrag === true ||
@@ -2053,6 +2115,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     dragScrollRef.current = null;
     endThreadContextDrag();
     showFolderMoveTarget(null);
+    showChatDrop(null);
     if (started) {
       listMotionRef.current?.release(scroll && !scroll.outside ? scroll.labelHeight : 0);
       setDragState(null);
@@ -2134,6 +2197,34 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     scroll.outside = true;
     if (scroll.viewport.scrollTop !== scroll.top) scroll.viewport.scrollTop = scroll.top;
   };
+  const resolveChatDrop = (point: { x: number; y: number }) => {
+    const key = contextDragKeyRef.current;
+    if (!key || searchResultsListRef.current || contextDragThreads().length !== 1) return null;
+    const group = folderByChatRef.current.get(key);
+    if (!group) return null;
+    const row = document
+      .elementFromPoint(point.x, point.y)
+      ?.closest<HTMLElement>("[data-thread-item]");
+    const target = row?.dataset.threadItem;
+    if (
+      !row ||
+      !target ||
+      key === target ||
+      !threadListRef.current?.contains(row) ||
+      folderByChatRef.current.get(target) !== group ||
+      group.pins.has(key) !== group.pins.has(target)
+    )
+      return null;
+    const rect = row.getBoundingClientRect();
+    const side: DropSide = point.y < rect.top + rect.height / 2 ? "before" : "after";
+    return { row, group, key, target, side };
+  };
+  const showChatDrop = (drop: ReturnType<typeof resolveChatDrop>) => {
+    if (chatDropRowRef.current !== drop?.row)
+      chatDropRowRef.current?.removeAttribute("data-folder-drop");
+    chatDropRowRef.current = drop?.row ?? null;
+    if (drop && drop.row.dataset.folderDrop !== drop.side) drop.row.dataset.folderDrop = drop.side;
+  };
   const moveThreadContextDrag = (point: { x: number; y: number }) => {
     // Search results cannot reorder, so their context preview starts inside the list.
     const contextDrag = searchResultsListRef.current !== null || pointerOutsideThreadList(point);
@@ -2148,7 +2239,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (!contextDrag && scroll?.outside) flushSync(updateDragState);
     else updateDragState();
     const folderMove = contextDrag ? null : resolveFolderMove(point);
+    const chatDrop = contextDrag || folderMove ? null : resolveChatDrop(point);
+    showChatDrop(chatDrop);
     showFolderMoveTarget(folderMove?.row ?? null);
+    if (chatDrop) {
+      moveThreadContextDragGhost(point, {
+        title: threadByKeyRef.current.get(chatDrop.key)?.title.trim() || gt`Thread`,
+        count: 1,
+      });
+      return true;
+    }
     if (!contextDrag) {
       if (scroll?.outside) {
         scroll.outside = false;
@@ -2176,6 +2276,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     return true;
   };
   const dropThreadContextDrag = (point: { x: number; y: number }) => {
+    const drop = resolveChatDrop(point);
+    if (drop) {
+      setChatOrders((previous) =>
+        moveFolderChat(
+          previous,
+          drop.group.project,
+          drop.group.keys,
+          drop.key,
+          drop.target,
+          drop.side,
+        ),
+      );
+      return true;
+    }
     const folderMove = resolveFolderMove(point);
     if (folderMove) {
       const { thread, projectId } = folderMove;
@@ -2204,6 +2318,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const sectionByThreadKeyRef = useRef(sectionByThreadKey);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes committed list data to refs read by stable drag and sweep callbacks
   useLayoutEffect(() => {
+    folderByChatRef.current = folderByChat;
     projectGroupsRef.current = projectGroups;
     orderedThreadKeysRef.current = orderedThreadKeys;
     threadByKeyRef.current = threadByKey;
@@ -3322,6 +3437,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         const isSettled = settledThreadKeysRef.current.has(threadKey);
         const isSnoozed = snoozedThreadKeysRef.current.has(threadKey);
         const isPinned = thread.pinnedAt != null;
+        const folder = folderByChatRef.current.get(threadKey);
+        const folderPin = folder && !folder.scratch ? folder.pins.has(threadKey) : undefined;
         const snoozePresets = resolveSnoozePresets(
           new Date(),
           timestampFormat,
@@ -3332,56 +3449,92 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         const wasPoppedOut = isThreadPoppedOut(threadRef);
         const clicked = await settlePromise(() =>
           api.contextMenu.show(
-            buildSidebarThreadMenuItems(
+            [
               {
-                canOperate: readEnvironmentScope(
-                  threadRef.environmentId,
-                  AuthOrchestrationOperateScope,
-                ),
-                canTriage: threadTriagePermitted(threadRef.environmentId),
-                ...(readEnvironmentThreadGroupsEnabled(thread.environmentId)
-                  ? { grouped: !!thread.group }
-                  : {}),
-                branch: thread.branch ?? null,
-                isPinned,
-                isSettled,
-                isSnoozed,
-                canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
-                isRegeneratingTitle,
-                isRunning: !threadRuntimeCanArchive(thread.runtime),
-                hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
-                canShareWithGuest: appAtomRegistry.get(
-                  canShareWithGuestAtom(threadRef.environmentId),
-                ),
-                canMoveWorkspace: canMoveThreadWorkspace(thread),
-                canContinueElsewhere:
-                  threadCanStartHandoff(thread.handoff) &&
-                  readCanMoveThreads(threadRef.environmentId),
-                canTurnIntoProject: canTurnThreadIntoProject(threadRef),
-                canRename: !fromSearch,
-                // With Labs off, an open window still offers its way back.
-                canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
-                isPoppedOut: wasPoppedOut,
-                ...(threadKey === routeThreadKey
-                  ? { shortcutLabel: (command) => shortcutLabelForCommand(keybindings, command) }
-                  : {}),
-                supports: {
-                  settlement: false,
-                  snooze: configLoaded,
-                  pinning: configLoaded,
-                  titleRegeneration: configLoaded,
-                },
-                snoozePresets,
-                confirmsDelete: confirmThreadDelete,
+                id: "choose-icon" as const,
+                label: icons[`thread:${threadKey}`] ? gt`Change icon` : gt`Choose icon`,
               },
-              messages,
-            ),
+              ...(folderPin === undefined
+                ? []
+                : [
+                    folderPin
+                      ? {
+                          id: "folder-unpin" as const,
+                          label: gt`Unpin in project`,
+                          icon: "pin-off" as const,
+                        }
+                      : {
+                          id: "folder-pin" as const,
+                          label: gt`Pin in project`,
+                          icon: "pin" as const,
+                        },
+                  ]),
+              ...buildSidebarThreadMenuItems(
+                {
+                  canOperate: readEnvironmentScope(
+                    threadRef.environmentId,
+                    AuthOrchestrationOperateScope,
+                  ),
+                  canTriage: threadTriagePermitted(threadRef.environmentId),
+                  ...(readEnvironmentThreadGroupsEnabled(thread.environmentId)
+                    ? { grouped: !!thread.group }
+                    : {}),
+                  branch: thread.branch ?? null,
+                  isPinned,
+                  isSettled,
+                  isSnoozed,
+                  canSnoozeNow: canSnooze(thread, { now: new Date().toISOString() }),
+                  isRegeneratingTitle,
+                  isRunning: !threadRuntimeCanArchive(thread.runtime),
+                  hasCompletedRun: canMarkLatestRunUnread(thread.latestRun, thread.source),
+                  canShareWithGuest: appAtomRegistry.get(
+                    canShareWithGuestAtom(threadRef.environmentId),
+                  ),
+                  canMoveWorkspace: canMoveThreadWorkspace(thread),
+                  canContinueElsewhere:
+                    threadCanStartHandoff(thread.handoff) &&
+                    readCanMoveThreads(threadRef.environmentId),
+                  canTurnIntoProject: canTurnThreadIntoProject(threadRef),
+                  canRename: !fromSearch,
+                  // With Labs off, an open window still offers its way back.
+                  canPopout: threadPopoutsSupported && (threadPopoutWindowsEnabled || wasPoppedOut),
+                  isPoppedOut: wasPoppedOut,
+                  ...(threadKey === routeThreadKey
+                    ? { shortcutLabel: (command) => shortcutLabelForCommand(keybindings, command) }
+                    : {}),
+                  supports: {
+                    settlement: false,
+                    snooze: configLoaded,
+                    pinning: configLoaded,
+                    titleRegeneration: configLoaded,
+                  },
+                  snoozePresets,
+                  confirmsDelete: confirmThreadDelete,
+                },
+                messages,
+              ),
+            ],
             position,
             source,
             { minWidth: 176 },
           ),
         );
         if (clicked._tag === "Failure" || clicked.value === null) return;
+        if (clicked.value === "choose-icon") {
+          setIconTarget(`thread:${threadKey}`);
+          return;
+        }
+        if (clicked.value === "folder-pin" || clicked.value === "folder-unpin") {
+          if (
+            folder &&
+            !folder.scratch &&
+            folderByChatRef.current.get(threadKey)?.project === folder.project
+          )
+            setChatOrders((previous) =>
+              setFolderPin(previous, folder.project, threadKey, clicked.value === "folder-pin"),
+            );
+          return;
+        }
         if (
           threadActionRequiresOperate(clicked.value) &&
           !checkThreadOperations([thread], isThreadTriageAction(clicked.value), messages)
@@ -3906,6 +4059,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         isKeyboardHighlighted={isHighlighted && isKeyboardSearchHighlight}
                         scrollIntoView={isHighlighted && scrollActiveSearchResult}
                         isRouteActive={routeRowThreadKey === threadKey}
+                        customIconName={icons[`thread:${threadKey}`]}
                         resultId={threadSearchResultId(index)}
                         searchMatch={
                           threadSearchMatchByKey.get(
@@ -4102,6 +4256,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           pinningSupported={serverConfigs.has(thread.environmentId)}
                           multiplePullRequestsSupported={serverConfigs.has(thread.environmentId)}
                           isPinned={thread.pinnedAt != null}
+                          customIconName={icons[`thread:${threadKey}`]}
+                          folderPinned={folderByChat.get(threadKey)?.pins.has(threadKey) === true}
                           dropVerb={
                             dragState?.activeKey === threadKey
                               ? resolveSidebarDropVerb(dragState.activeSection, dragTargetSection)
@@ -4298,18 +4454,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         for (const folder of projectFolders) {
                           if (folder.group.isScratch) continue;
                           const folderRow = sidebarFolderRowId(folder.group.projectKey);
+                          const customIconName = icons[`project:${folder.group.projectKey}`];
                           items.push(
                             <SidebarProjectFolderHeader
                               key={`project-folder:${folder.group.projectKey}`}
                               group={folder.group}
+                              customIcon={
+                                customIconName ? <SidebarIcon name={customIconName} /> : null
+                              }
                               collapsed={folder.collapsed}
                               count={folder.threads.length + folder.hiddenThreads.length}
                               hiddenThreads={folder.hiddenThreads}
-                              onDragProject={
-                                manualProjectOrder && !alphabeticalProjects
-                                  ? setDraggedProjectKey
-                                  : undefined
-                              }
+                              onDragProject={setDraggedProjectKey}
                               draggedProject={draggedProject}
                               onDropProject={dropProject}
                               onToggle={toggleProjectFolder}
@@ -4467,6 +4623,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
         </SidebarGroup>
       </SidebarContent>
+      {iconTarget !== null ? (
+        <SidebarIconPicker
+          current={icons[iconTarget]}
+          onPick={(name) => {
+            setIcons((previous) => {
+              const next = { ...previous };
+              if (name) next[iconTarget] = name;
+              else delete next[iconTarget];
+              return next;
+            });
+            setIconTarget(null);
+          }}
+          onClose={() => setIconTarget(null)}
+        />
+      ) : null}
       <SidebarChromeFooter isElectron={isElectron} />
     </SidebarFolderDrop>
   );

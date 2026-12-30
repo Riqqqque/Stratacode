@@ -72,9 +72,10 @@ describe("desktop update button state", () => {
   it("limits the combined check and restart to the stable portable Windows feed", () => {
     const idle = { ...baseState, enabled: false };
     expect(getPortableUpdateView(idle, undefined, true)?.canStart).toBe(true);
-    expect(getPortableUpdateView({ ...idle, status: "checking" }, undefined, true)?.canStart).toBe(
-      false,
-    );
+    expect(getPortableUpdateView({ ...idle, status: "checking" }, undefined, true)).toMatchObject({
+      canStart: true,
+      label: "Update & restart if available",
+    });
     expect(getPortableUpdateView(idle, undefined, false)).toBeNull();
     expect(getPortableUpdateView(baseState, undefined, true)).toBeNull();
     expect(getPortableUpdateView({ ...idle, status: "disabled" }, undefined, true)).toBeNull();

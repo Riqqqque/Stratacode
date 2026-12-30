@@ -10,6 +10,7 @@ import {
   BROWSER_PROFILE_MAX_COUNT,
   type BrowserLinkTarget,
   type BrowserProfile,
+  type DesktopBridge,
   BrowserSearchEngine,
   BROWSER_CUSTOM_SEARCH_URL_MAX_LENGTH,
   type EnvironmentId,
@@ -41,7 +42,7 @@ import { isValidSearchUrlTemplate } from "@t3tools/shared/preview";
 import { PREVIEW_VIEWPORT_PRESETS } from "@t3tools/shared/previewViewport";
 import { MoreVertical, Plus as PlusIcon } from "lucide-react";
 import * as Schema from "effect/Schema";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getMessages, msg, T, useGT, useMessages, Var, type Msg } from "gt-react";
 import { type MessageResolver } from "../../i18n/messages";
 
@@ -1140,6 +1141,107 @@ function AgentBrowserAccessSetting() {
   );
 }
 
+type ReadBraveStatus = NonNullable<DesktopBridge["getBraveCompanionStatus"]>;
+
+function BraveCompanionSetting({ read }: { readonly read: ReadBraveStatus }) {
+  const gt = useGT();
+  const { enableAgentBrowserAccess } = useScopedSettings();
+  const [status, setStatus] = useState<Awaited<ReturnType<ReadBraveStatus>>>();
+  const [expanded, setExpanded] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Brave can connect or exit while this page is open.
+  useEffect(() => {
+    let disposed = false;
+    let timer: number | undefined;
+    const refresh = async () => {
+      const next = await read().catch(() => ({ state: "unavailable" as const, folder: "" }));
+      if (disposed) return;
+      setStatus(next);
+      timer = window.setTimeout(refresh, 5_000);
+    };
+    void refresh();
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+    };
+  }, [read]);
+
+  const connected = status?.state === "connected";
+  const unavailable = status?.state === "unavailable";
+  const copyFolder = async () => {
+    if (!status?.folder) return;
+    try {
+      await navigator.clipboard.writeText(status.folder);
+      toastManager.add({ type: "success", title: gt`Extension folder copied` });
+    } catch {
+      toastManager.add({ type: "error", title: gt`Select and copy the folder path below.` });
+    }
+  };
+
+  return (
+    <SettingsRow
+      title={gt`Brave companion`}
+      description={
+        !enableAgentBrowserAccess
+          ? gt`Enable agent browser access above to use Brave.`
+          : unavailable
+            ? gt`The local browser connection is unavailable. Check that the Windows backend is running.`
+            : connected
+              ? gt`Choose Allow all chats in the companion for persistent access, or share with one chat.`
+              : gt`Connect the Stratacode extension to use regular Brave tabs across chats.`
+      }
+      status={
+        <span role="status" className="inline-flex items-center gap-1.5">
+          <span
+            className={cn(
+              "size-1.5 rounded-full",
+              connected ? "bg-emerald-500" : "bg-muted-foreground/60",
+            )}
+          />
+          {!status
+            ? gt`Checking…`
+            : connected
+              ? gt`Connected`
+              : unavailable
+                ? gt`Unavailable`
+                : gt`Waiting for Brave`}
+        </span>
+      }
+      control={
+        <Button
+          size="sm"
+          variant="outline"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? gt`Hide setup` : gt`Setup`}
+        </Button>
+      }
+    >
+      {expanded ? (
+        <div className="space-y-3 py-3 text-xs leading-relaxed text-muted-foreground">
+          <ol className="list-decimal space-y-1 pl-4">
+            <li>{gt`Open brave://extensions in Brave and turn on Developer mode.`}</li>
+            <li>{gt`Select Load unpacked and paste the folder path below. Keep your existing browser extensions.`}</li>
+            <li>{gt`Open Stratacode for Brave and choose Allow all chats. This lets chats read, open and control regular web tabs across restarts. No code is needed. For temporary access, use the suggested chat code instead. Stop access in the companion at any time.`}</li>
+          </ol>
+          {status?.folder ? (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/50 p-2">
+              <code className="min-w-36 flex-1 select-all break-all">{status.folder}</code>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void copyFolder()}
+              >{gt`Copy folder path`}</Button>
+            </div>
+          ) : (
+            <p>{gt`The extension folder will appear when the local browser connection is ready.`}</p>
+          )}
+        </div>
+      ) : null}
+    </SettingsRow>
+  );
+}
+
 function BrowserAutoShowFloatingPreviewSetting({ disabled }: { readonly disabled: boolean }) {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
@@ -1694,6 +1796,9 @@ export function BrowserSettingsPanel() {
     <SettingsPageContainer>
       <SettingsSection id="browser-agent-access" title={gt`Agent access`}>
         <AgentBrowserAccessSetting />
+        {isElectron && window.desktopBridge?.getBraveCompanionStatus ? (
+          <BraveCompanionSetting read={window.desktopBridge.getBraveCompanionStatus} />
+        ) : null}
       </SettingsSection>
       <SettingsSection id="browser" title={gt`Browsing`}>
         <SettingsUnavailableGroup message={desktopOnlyMessage}>

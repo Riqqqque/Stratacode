@@ -11,7 +11,23 @@ $live = $env:SC_LIVE
 $next = [IO.Path]::Combine($stage, 'Stratacode')
 $backup = [IO.Path]::Combine($stage, 'previous')
 $log = [IO.Path]::Combine($stage, 'update.log')
-$sha = [Security.Cryptography.SHA256]::Create()
+$ready = [IO.Path]::Combine($stage,'ready')
+$reopen = [IO.Path]::Combine($stage,'reopen')
+function Move-UpdateDirectory([string]$source, [string]$destination) {
+  $until = [DateTime]::UtcNow.AddSeconds(90)
+  for ($attempt = 0; ; $attempt++) {
+    try { [IO.Directory]::Move($source, $destination); return }
+    catch {
+      $code = $_.Exception.GetBaseException().HResult -band 65535
+      if ($code -notin 5,32,33 -or [DateTime]::UtcNow -ge $until -or [IO.Directory]::Exists($destination)) { throw }
+      if ($attempt -eq 0) {
+        [IO.File]::AppendAllText($log, 'Waiting for Windows to release the application files.' + [Environment]::NewLine)
+      }
+      Start-Sleep -Milliseconds ([Math]::Min(1000,100 + 100 * $attempt))
+      Assert-Regular $source
+    }
+  }
+}
 function Assert-Regular([string]$name) {
   while ($name) {
     if ([IO.File]::GetAttributes($name) -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked path' }
@@ -25,18 +41,93 @@ function Assert-Layout([string]$dir) {
     if (![IO.File]::Exists($name)) { throw 'Incomplete installation' }
   }
 }
-function Expand-Release {
-  Assert-Regular $env:SC_ZIP
+function Initialize-Archive {
   # Keep the verified archive open while extracting. One managed loop avoids a
   # PowerShell pipeline and multiple method dispatches per file and ancestor.
-  Add-Type -ReferencedAssemblies 'System.dll','System.IO.Compression.dll' -TypeDefinition @'
+  Add-Type -ReferencedAssemblies 'System.dll','System.Core.dll','System.IO.Compression.dll','System.Drawing.dll','System.Windows.Forms.dll' -TypeDefinition @'
 using System;
 using System.IO;
+using System.Windows.Forms;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 
 public static class StratacodeArchive {
+  static int done;
+  static volatile int total;
+  static volatile bool swapping;
+  public static void Swapping() { swapping = true; }
+  public static void ShowOnRequest(string reopen, bool requested) {
+    var thread = new System.Threading.Thread(() => {
+      try {
+        System.Threading.Thread.Sleep(350);
+        while (!requested && !File.Exists(reopen)) System.Threading.Thread.Sleep(120);
+        using (var form = new UpdateNotice()) {
+          form.Text = "Stratacode";
+          form.FormBorderStyle = FormBorderStyle.FixedDialog;
+          form.ControlBox = false;
+          form.ShowInTaskbar = true;
+          form.StartPosition = FormStartPosition.Manual;
+          var screen = Screen.PrimaryScreen;
+          foreach (var candidate in Screen.AllScreens) if (!candidate.Primary) { screen = candidate; break; }
+          var area = screen.WorkingArea;
+          form.ClientSize = new System.Drawing.Size(406,114);
+          form.Location = new System.Drawing.Point(area.Left+(area.Width-form.Width)/2,area.Top+(area.Height-form.Height)/2);
+          form.BackColor = System.Drawing.Color.FromArgb(28,29,33);
+          form.ForeColor = System.Drawing.Color.White;
+          var title = new Label { Left=22, Top=17, AutoSize=true, Text="Updating Stratacode" };
+          var bar = new ProgressBar { Left=24, Top=48, Width=358, Height=9 };
+          var info = new Label { Left=22, Top=74, AutoSize=true, ForeColor=System.Drawing.Color.LightGray };
+          form.Controls.AddRange(new Control[] { title,bar,info });
+          using (var timer = new System.Windows.Forms.Timer { Interval=150 }) {
+            timer.Tick += (s,e) => {
+              var count = total;
+              bar.Value = count == 0 ? 0 : Math.Min(100,System.Threading.Volatile.Read(ref done)*100/count);
+              title.Text = swapping ? "Finishing the update" : "Checking update files";
+              info.Text = (swapping ? "" : bar.Value + "%   ") + "Stratacode will open automatically.";
+            };
+            timer.Start();
+            Application.Run(form);
+          }
+        }
+      } catch { /* An unavailable desktop cannot block installation. */ }
+    });
+    thread.IsBackground = true;
+    thread.SetApartmentState(System.Threading.ApartmentState.STA);
+    thread.Start();
+  }
+  sealed class UpdateNotice : Form {
+    protected override bool ShowWithoutActivation { get { return true; } }
+  }
+  public static string Proof(string root) {
+    var dirs = new System.Collections.Generic.Stack<string>();
+    var files = new System.Collections.Generic.List<string>();
+    dirs.Push(root);
+    while (dirs.Count != 0) {
+      var names = Directory.GetFileSystemEntries(dirs.Pop());
+      Array.Sort(names, StringComparer.Ordinal);
+      foreach (var file in names) {
+        var attr = File.GetAttributes(file);
+        if ((attr & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException("Linked entry");
+        if ((attr & FileAttributes.Directory) != 0) dirs.Push(file);
+        else files.Add(file);
+      }
+    }
+    total = files.Count;
+    var results = new string[files.Count];
+    var options = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 2 };
+    System.Threading.Tasks.Parallel.For(0, files.Count, options, i => {
+      using (var stream = new FileStream(files[i], FileMode.Open, FileAccess.Read, FileShare.Read, 131072, FileOptions.SequentialScan))
+      using (var sha = new SHA256Cng()) {
+        results[i] = BitConverter.ToString(sha.ComputeHash(stream));
+        System.Threading.Interlocked.Increment(ref done);
+      }
+    });
+    var record = new System.Text.StringBuilder();
+    for (int i = 0; i < files.Count; ++i) record.Append(files[i]).Append(':').AppendLine(results[i]);
+    using (var sha = new SHA256Cng())
+      return BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(record.ToString()))).Replace("-", "");
+  }
   private static readonly Regex UnsafeName = new Regex(
     @"[\\:\x00-\x1f\x22<>|?*]|//|[. ](/|$)|/(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|/|$)",
     RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -85,43 +176,68 @@ public static class StratacodeArchive {
   }
 }
 '@
-  [StratacodeArchive]::Expand($env:SC_ZIP,$env:SC_DIGEST,$stage,$next)
 }
 function Get-Proof {
   Assert-Layout $next
   $exe = [IO.Path]::Combine($next, 'Stratacode.exe')
   if ([Diagnostics.FileVersionInfo]::GetVersionInfo($exe).ProductVersion -ne $env:SC_VERSION) { throw 'Wrong update version' }
-  $dirs = [Collections.Generic.Stack[string]]::new()
-  $dirs.Push($next)
-  $record = [Text.StringBuilder]::new()
-  while ($dirs.Count) {
-    $names = [IO.Directory]::GetFileSystemEntries($dirs.Pop())
-    [array]::Sort($names, [StringComparer]::Ordinal)
-    foreach ($name in $names) {
-      $attr = [IO.File]::GetAttributes($name)
-      if ($attr -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked entry' }
-      if ($attr -band [IO.FileAttributes]::Directory) { $dirs.Push($name); continue }
-      $s = [IO.File]::OpenRead($name)
-      try { [void]$record.AppendLine($name + ':' + [BitConverter]::ToString($sha.ComputeHash($s))) }
-      finally { $s.Dispose() }
-    }
+  return [StratacodeArchive]::Proof($next)
+}
+function Assert-DriverFolder([string]$folder) {
+  # Older update ZIPs reserve both locations. Keep rejecting unrelated files
+  # even when the incoming archive includes the same top-level folder.
+  $parts = @('umdlogs')
+  $allowed = @('Stratacode-Update.txt')
+  if ([IO.Path]::GetFileName($folder) -eq '%PROGRAMDATA%') {
+    $parts = @('NVIDIA Corporation','NVIDIA App','UXD')
+    $allowed += 'Log.Stratacode.exe.log'
   }
-  return [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($record.ToString()))).Replace('-','')
+  foreach ($part in $parts) {
+    $entries = [IO.Directory]::GetFileSystemEntries($folder)
+    if ($entries.Length -eq 0) { return }
+    if ($entries.Length -ne 1 -or [IO.Path]::GetFileName($entries[0]) -ne $part) { throw 'Unexpected driver directory contents' }
+    $folder = $entries[0]
+    Assert-Regular $folder
+  }
+  foreach ($entry in [IO.Directory]::GetFileSystemEntries($folder)) {
+    Assert-Regular $entry
+    if (![IO.File]::Exists($entry) -or [IO.Path]::GetFileName($entry) -notin $allowed) { throw 'Unexpected driver log contents' }
+  }
 }
 function Assert-Portable {
   Assert-Layout $live
   foreach ($name in [IO.Directory]::GetFileSystemEntries($live)) {
     Assert-Regular $name
     if ([IO.Path]::GetFileName($name) -eq 'debug.log' -and [IO.File]::Exists($name)) { continue }
+    if ([IO.Path]::GetFileName($name) -in @('NVIDIA Corporation','%PROGRAMDATA%')) {
+      Assert-DriverFolder $name
+      continue
+    }
     $other = [IO.Path]::Combine($next, [IO.Path]::GetFileName($name))
     if (![IO.File]::Exists($other) -and ![IO.Directory]::Exists($other)) { throw 'Use a dedicated Stratacode folder' }
   }
 }
+function Open-Stratacode {
+  # The request can arrive while proof verification or rollback is in progress.
+  if (!$requested -and ![IO.File]::Exists($reopen)) { return }
+  try {
+    Assert-Layout $live
+    $app = [IO.Path]::Combine($live, 'Stratacode.exe')
+    (New-Object -ComObject Shell.Application).ShellExecute($app, '', $live, 'open', 1)
+  } catch {
+    [IO.File]::AppendAllText($log, 'Reopen Stratacode manually.' + [Environment]::NewLine)
+  }
+}
+$ownerExited = $false
+$requested = $false
+$canOpen = $true
 try {
   Assert-Regular $stage
+  Initialize-Archive
   if ($env:SC_ACTION -eq 'prepare') {
     Assert-Layout $live
-    Expand-Release
+    Assert-Regular $env:SC_ZIP
+    [StratacodeArchive]::Expand($env:SC_ZIP,$env:SC_DIGEST,$stage,$next)
     Assert-Portable
     [Console]::WriteLine((Get-Proof))
     exit 0
@@ -130,36 +246,42 @@ try {
   Assert-Portable
   if ([IO.Directory]::Exists($backup)) { throw 'Backup already exists' }
   [IO.File]::AppendAllText($log, 'Waiting for Stratacode to exit.' + [Environment]::NewLine)
-  [IO.File]::WriteAllText([IO.Path]::Combine($stage,'ready'),'1')
+  $notice = @{ executable = [IO.Path]::Combine($live, 'Stratacode.exe'); helper = $PID } | ConvertTo-Json -Compress
+  [IO.File]::WriteAllText($ready, $notice)
   $owner.WaitForExit()
+  $ownerExited = $true
+  $timer = [Diagnostics.Stopwatch]::StartNew()
+  $restart = [IO.Path]::Combine($stage, 'relaunch')
+  $requested = [IO.File]::Exists($restart) -and [IO.File]::GetLastWriteTimeUtc($restart) -gt [DateTime]::UtcNow.AddMinutes(-1)
+  try { [StratacodeArchive]::ShowOnRequest($reopen,$requested) } catch { }
   Assert-Regular $stage
   Assert-Portable
   if ((Get-Proof) -ne $env:SC_PROOF) { throw 'Update changed after verification' }
-  for ($i=0; ; $i++) {
-    try { [IO.Directory]::Move($live, $backup); break }
-    catch { if ($i -ge 20) { throw }; Start-Sleep -Milliseconds 250 }
-  }
-  try { [IO.Directory]::Move($next, $live) }
-  catch {
-    [IO.Directory]::Move($backup, $live)
+  [IO.File]::AppendAllText($log, 'Verified files in ' + $timer.ElapsedMilliseconds + ' ms.' + [Environment]::NewLine)
+  if ([IO.File]::Exists([IO.Path]::Combine($stage,'keep-current'))) { throw 'Kept the current version for startup.' }
+  [StratacodeArchive]::Swapping()
+  Move-UpdateDirectory $live $backup
+  $canOpen = $false
+  try {
+    Move-UpdateDirectory $next $live
+    Assert-Layout $live
+    $canOpen = $true
+  } catch {
+    if ([IO.Directory]::Exists($live) -and ![IO.Directory]::Exists($next)) { Move-UpdateDirectory $live $next }
+    Move-UpdateDirectory $backup $live
+    $canOpen = $true
     throw
   }
   [IO.File]::AppendAllText($log, 'Installed ' + $env:SC_VERSION + [Environment]::NewLine)
-  # Ask Explorer to launch in the normal desktop environment. Never inherit
-  # the updater's restricted environment, or reopen after a later manual quit.
-  $marker = [IO.Path]::Combine($stage, 'relaunch')
-  if ([IO.File]::Exists($marker) -and [IO.File]::GetLastWriteTimeUtc($marker) -gt [DateTime]::UtcNow.AddMinutes(-1)) {
-    try {
-      $app = [IO.Path]::Combine($live, 'Stratacode.exe')
-      Assert-Regular $app
-      (New-Object -ComObject Shell.Application).ShellExecute($app, '', $live, 'open', 1)
-    } catch {
-      [IO.File]::AppendAllText($log, 'Reopen Stratacode manually.' + [Environment]::NewLine)
-    }
-  }
 } catch {
   [IO.File]::AppendAllText($log, 'Update failed. ' + $_.Exception.Message + [Environment]::NewLine)
   exit 1
+} finally {
+  if ($env:SC_ACTION -eq 'arm') {
+    try { [IO.File]::Delete($ready) } finally {
+      if ($ownerExited -and $canOpen) { Open-Stratacode }
+    }
+  }
 }
 `;
 
@@ -168,7 +290,7 @@ try {
 const launch = String.raw`
 $ErrorActionPreference = 'Stop'
 $ready = [IO.Path]::Combine($env:SC_STAGE,'ready')
-$p = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -WindowStyle Hidden -PassThru -ArgumentList ('-NoLogo -NoProfile -NonInteractive -Command "' + $env:SC_SCRIPT + '"')
+$p = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -WindowStyle Hidden -PassThru -ArgumentList '-NoLogo -NoProfile -NonInteractive -Command "& ([scriptblock]::Create($env:SC_SCRIPT))"'
 while (!$p.WaitForExit(100)) {
   if ([IO.File]::Exists($ready)) { [Console]::WriteLine('ready'); exit 0 }
 }

@@ -37,6 +37,15 @@ const updateEverythingRunAtom = Atom.make<UpdateEverythingRun | null>(null).pipe
   Atom.withLabel("update-everything-run"),
 );
 
+// A single server upgrade can run outside the multi-machine update dialog.
+export const remoteUpdateBusyAtom = Atom.make((get) => {
+  if (get(updateEverythingRunAtom) !== null) return true;
+  for (const id of get(environmentCatalog.catalogValueAtom).entries.keys()) {
+    if (get(serverUpdateStateAtom(id)).status === "running") return true;
+  }
+  return false;
+}).pipe(Atom.withLabel("remote-update-busy"));
+
 export function useUpdateEverythingRun(): UpdateEverythingRun | null {
   return useAtomValue(updateEverythingRunAtom);
 }

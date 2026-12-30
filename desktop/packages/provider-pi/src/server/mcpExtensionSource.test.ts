@@ -90,6 +90,33 @@ async function loadHooks(
 }
 
 describe("Pi orchestration prompt section", () => {
+  it("keeps every skill trigger and preserves unknown formats", async () => {
+    const bridge = await loadMcpBridge({ managedOpenRouter: true });
+    const start = bridge.handlers.get("before_agent_start")!;
+    const model = { api: "openai-completions", provider: "openrouter", id: "meta/muse-ember-1.1" };
+    const items = Array.from(
+      { length: 40 },
+      (_, i) =>
+        `<skill><name>s${i}</name><description>Trigger ${i} &amp; details</description><location>C:\\skills\\s${i}\\SKILL.md</location></skill>`,
+    );
+    const skills = "<available_skills>" + items.join("\n") + "</available_skills>";
+    const render = async (value: string) => {
+      const sections = { skills: value };
+      await start(
+        { systemPrompt: "", systemPromptOptions: { sections } },
+        { model, ui: { notify: assert.fail } },
+      );
+      return sections.skills;
+    };
+    const reduced = await render(skills);
+    assert.isBelow(reduced.length, skills.length);
+    assert.include(reduced, "C:\\skills\\{name}\\SKILL.md");
+    for (let i = 0; i < 40; i++) assert.include(reduced, `s${i}: Trigger ${i} &amp; details`);
+    const custom = skills.replace("<skill>", "<skill custom>");
+    assert.equal(await render(custom), custom);
+    model.provider = "other";
+    assert.equal(await render(skills), skills);
+  });
   it.each([
     {
       name: "on Pi builds without prompt sections",
@@ -235,6 +262,56 @@ describe("Pi MCP tool results", () => {
 });
 
 describe("Pi MCP tool exposure", () => {
+  it.each(["meta/muse-ember-1.1", "deepseek/deepseek-v4-flash"])(
+    "discovers optional tools lazily on managed %s and retains previously loaded declarations",
+    async (id) => {
+      const ctx = {
+        model: { api: "openai-completions", provider: "openrouter", id },
+        ui: { notify: assert.fail },
+      };
+      const bridge = await loadMcpBridge({
+        managedOpenRouter: true,
+        modern: true,
+        toolSearchAvailable: true,
+        activatesOnRegistration: true,
+      });
+      const event = { systemPrompt: "" };
+      await bridge.handlers.get("session_start")!(event, ctx);
+      const prompt = await bridge.handlers.get("before_agent_start")!(event, ctx);
+      assert.include(prompt?.systemPrompt ?? "", "tool_search");
+      const optional = "mcp__t3-code__preview_snapshot";
+      assert.notInclude(bridge.declaredTools(), optional);
+      assert.include(bridge.getActiveTools(), "tool_search");
+      assert.include(bridge.declaredTools(), "mcp__t3-code__delegate_task");
+      assert.include(bridge.declaredTools(), "stratacode_output");
+      bridge.restoreActiveTools(["read", optional]);
+      await bridge.handlers.get("session_tree")!(event, ctx);
+      assert.include(bridge.declaredTools(), optional);
+      assert.include(bridge.getActiveTools(), "tool_search");
+      assert.include(bridge.declaredTools(), "mcp__t3-code__task_status");
+    },
+  );
+
+  it("falls back to full declarations when discovery is unavailable or the route is unverified", async () => {
+    for (const [id, available] of [
+      ["meta/muse-ember-1.1", false],
+      ["other/vendor", true],
+    ] as const) {
+      const ctx = {
+        model: { api: "openai-completions", provider: "openrouter", id },
+        ui: { notify: assert.fail },
+      };
+      const bridge = await loadMcpBridge({
+        managedOpenRouter: true,
+        modern: true,
+        toolSearchAvailable: available,
+        activatesOnRegistration: true,
+      });
+      await bridge.handlers.get("session_start")!({ systemPrompt: "" }, ctx);
+      await bridge.handlers.get("model_select")!({ systemPrompt: "" }, ctx);
+      assert.include(bridge.declaredTools(), "mcp__t3-code__preview_snapshot");
+    }
+  });
   const discoveryContext = {
     model: { api: "anthropic-messages" },
     ui: { notify: () => undefined },

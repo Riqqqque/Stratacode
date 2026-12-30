@@ -202,7 +202,10 @@ export const readInheritedHandoffItems = Effect.fn(
     const { threadId, runId } = current.forkedFrom;
     seen.add(threadId);
     const source = yield* projectionStore
-      .getThreadRecords(threadId, ["runs", "attempts"])
+      .getThreadRecords(threadId, ["runs", "attempts"], {
+        throughRunId: runId,
+        supersededAttemptsOnly: true,
+      })
       .pipe(Effect.catchTags({ ProjectionStoreThreadNotFoundError: () => Effect.succeed(null) }));
     const forkRun = source?.runs.find((run) => run.id === runId);
     if (source === null || forkRun === undefined) break;
@@ -214,18 +217,24 @@ export const readInheritedHandoffItems = Effect.fn(
   return segments.flat();
 });
 
-/** What a portable fork from `throughRun` of `source` carries: inherited rows, then its own. */
+/** What a portable fork from `throughRun` carries: inherited rows, then its thread's own. */
 export const readForkHistoryItems = Effect.fn(
   "orchestrationV2.contextHandoff.readForkHistoryItems",
 )(function* (
   projectionStore: ForkHistoryStore,
-  source: ForkHistorySource,
-  throughRun: Pick<OrchestrationV2Run, "ordinal">,
+  throughRun: Pick<OrchestrationV2Run, "id" | "threadId" | "ordinal">,
   fork: OrchestrationV2AppThread,
 ) {
+  const source = yield* projectionStore.getThreadRecords(
+    throughRun.threadId,
+    ["runs", "attempts"],
+    { throughRunId: throughRun.id, supersededAttemptsOnly: true },
+  );
   const own = yield* readOwnHistoryItems(projectionStore, source, throughRun, fork);
-  if (own.cleared) return own.items;
-  return [...(yield* readInheritedHandoffItems(projectionStore, source.thread)), ...own.items];
+  const inherited = own.cleared
+    ? []
+    : yield* readInheritedHandoffItems(projectionStore, source.thread);
+  return { runs: source.runs, items: [...inherited, ...own.items] };
 });
 
 function summarizeDeltaItem(item: OrchestrationV2TurnItem): string | null {

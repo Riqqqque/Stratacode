@@ -5,6 +5,8 @@ import {
   EnvironmentId,
   EventId,
   MessageId,
+  NodeId,
+  RunId,
   type OrchestrationV2Command,
   type OrchestrationV2TurnItem,
   ProjectId,
@@ -21,6 +23,9 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Tracer from "effect/Tracer";
+import { makeRun, makeThread, runEvent, threadCreatedEvent } from "../../testkit/PersistenceFixtures.ts";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -630,3 +635,74 @@ it.effect("item, timeline and transcript reads carry a running command's live ou
     }),
   );
 });
+
+it.effect("stopDelegatedTasks reads no finished child on its own", () =>
+  Effect.gen(function* () {
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const sink = yield* EventSink.EventSinkV2;
+    const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
+    const now = yield* DateTime.now;
+    const stopFamily = Effect.fnUntraced(function* (finished: number) {
+      const parentId = ThreadId.make(`thread:stop-${finished}`);
+      // Its own records look finished, but the parent's task is still running.
+      const busyId = ThreadId.make(`${parentId}:busy`);
+      const childIds = [
+        ...Array.from({ length: finished }, (_, index) => ThreadId.make(`${parentId}:${index}`)),
+        busyId,
+      ];
+      yield* sink.write({
+        events: [
+          threadCreatedEvent(parentId, makeThread(parentId, now)),
+          ...childIds.flatMap((childId) => [
+            threadCreatedEvent(`created:${childId}`, makeThread(childId, now)),
+            runEvent(`run:${childId}`, "run.created", makeRun(childId, RunId.make(childId), now)),
+            {
+              id: EventId.make(`task:${childId}`),
+              type: "subagent.updated" as const,
+              threadId: parentId,
+              occurredAt: now,
+              payload: {
+                id: NodeId.make(`task:${childId}`),
+                threadId: parentId,
+                runId: null,
+                parentNodeId: NodeId.make("parent-node"),
+                origin: "app_owned" as const,
+                createdBy: "agent" as const,
+                driver,
+                providerInstanceId: codexInstanceId,
+                providerThreadId: null,
+                childThreadId: childId,
+                nativeTaskRef: null,
+                prompt: "Do child work",
+                title: null,
+                model: null,
+                status: childId === busyId ? ("running" as const) : ("completed" as const),
+                result: childId === busyId ? null : "Done",
+                startedAt: now,
+                completedAt: childId === busyId ? null : now,
+                updatedAt: now,
+              },
+            },
+          ]),
+        ],
+      });
+      let queries = 0;
+      const tracer = Tracer.make({
+        span(options) {
+          if (options.name === "sqlite") queries += 1;
+          return new Tracer.NativeSpan(options);
+        },
+      });
+      const commandId = CommandId.make(parentId);
+      yield* threads
+        .stopDelegatedTasks({ threadId: parentId, commandId })
+        .pipe(Effect.withTracer(tracer));
+      const stopped = yield* receipts.getByCommandId(CommandId.make(`${commandId}:stop:${busyId}`));
+      expect(Option.isSome(stopped)).toBe(true);
+      return queries;
+    });
+    const one = yield* stopFamily(1);
+    expect(one).toBeGreaterThan(0);
+    expect(yield* stopFamily(20)).toBe(one);
+  }).pipe(Effect.provide(makeLayer())),
+);

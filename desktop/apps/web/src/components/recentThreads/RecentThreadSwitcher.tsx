@@ -34,7 +34,6 @@ import {
 } from "../../threadRoutes";
 import { useUiStateStore } from "../../uiStateStore";
 import { useProjectLookups } from "../CommandPaletteLookups";
-import { ProjectFavicon } from "../ProjectFavicon";
 import { sidebarProviderEntriesAtom } from "../Sidebar";
 import { resolveThreadLastVisitedAt, threadShortcutContext } from "../Sidebar.logic";
 import {
@@ -394,13 +393,6 @@ function RecentThreadRow(props: {
         dispatch({ type: "choose", index });
       }}
     >
-      {project ? (
-        <ProjectFavicon
-          project={project}
-          fallbackProjects={props.projectLookups.projectIconFallbacksByKey.get(projectKey) ?? []}
-          className="size-4 shrink-0"
-        />
-      ) : null}
       <span aria-hidden="true" className="flex min-w-0 flex-1 flex-col">
         <span className="flex h-5 min-w-0 items-center gap-1.5">
           <span className="min-w-0 flex-1 truncate font-medium">{thread.title}</span>

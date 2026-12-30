@@ -1,3 +1,5 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Pi reports native paths in its RPC records.
+import * as NodePath from "node:path";
 import { ProviderInstanceId } from "@t3tools/contracts";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -25,7 +27,11 @@ const decodeJsonLine = Schema.decodeSync(Schema.fromJsonString(Schema.Unknown));
 const encodeJsonLine = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 export const PI_INSTANCE_ID = ProviderInstanceId.make("pi");
-export const FAKE_SESSION_FILE = "/fake/.pi/agent/sessions/--workspace--/0001_abc.jsonl";
+// Keep the fake session map and RPC replies on the same absolute paths as Pi, including drive letters.
+export const piSessionPath = (...parts: string[]) => NodePath.resolve(...parts);
+export const FAKE_SESSION_FILE = piSessionPath(
+  "/fake/.pi/agent/sessions/--workspace--/0001_abc.jsonl",
+);
 /** Deliberately outside the valid pid range so a group-kill can never land. */
 const FAKE_PID = 999_999_999;
 /** Pi 1.4.0 rejects every prompt while compaction runs, including steers. */
@@ -349,7 +355,7 @@ export const makeFakePi = Effect.fn("FakePi.make")(function* (options: FakePiOpt
       case "get_available_models":
         return { ...base, data: { models: s.models } };
       case "new_session":
-        s.sessionFile = `/fake/new-${++s.sessionGeneration}.jsonl`;
+        s.sessionFile = piSessionPath(`/fake/new-${++s.sessionGeneration}.jsonl`);
         s.serviceTier = null;
         return { ...base, data: { cancelled: false } };
       case "switch_session": {
@@ -550,6 +556,8 @@ export const makeSessionTreeFake = Effect.fn("FakePi.makeSessionTreeFake")(funct
   readonly initialSessions: ReadonlyArray<readonly [string, ReadonlyArray<FakePiSessionEntry>]>;
   readonly leafIdFor?: (file: string, entries: ReadonlyArray<FakePiSessionEntry>) => string | null;
   readonly hangSwitch?: Deferred.Deferred<void>;
+  /** Fails `get_entries` without `since`, as Pi's response for a long session exceeds the RPC record limit. */
+  readonly oversizedFullListing?: boolean;
   readonly persistFork?: boolean;
 }) {
   const fs = yield* FileSystem.FileSystem;
@@ -580,6 +588,13 @@ export const makeSessionTreeFake = Effect.fn("FakePi.makeSessionTreeFake")(funct
         const leafId = options.leafIdFor
           ? options.leafIdFor(liveFile, entries)
           : (entries.at(-1)?.id ?? null);
+        if (typeof req.since === "string") {
+          const i = entries.findIndex(({ id }) => id === req.since);
+          if (i === -1) return { ...res, success: false, error: `Entry not found: ${req.since}` };
+          return { ...res, data: { entries: entries.slice(i + 1), leafId } };
+        }
+        if (options.oversizedFullListing)
+          return { ...res, success: false, error: "response is larger than the limit" };
         return { ...res, data: { entries, leafId } };
       }
       if (req.type === "switch_session") {

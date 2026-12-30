@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   AuthProvidersManageScope,
   type EnvironmentId,
+  type OrchestrationV2ProviderTurn,
   type ProviderInstanceId,
   type ServerProvider,
   type ServerProviderUsageWindow,
@@ -22,7 +23,7 @@ import { groupBy } from "effect/Array";
 import * as Schema from "effect/Schema";
 import { msg, part, plural, useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, TrendingUpIcon } from "lucide-react";
-import { useRef, useState, type ReactNode, type RefObject } from "react";
+import { useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { useClientSettings, usePrimarySettings } from "../../hooks/useSettings";
@@ -49,6 +50,7 @@ import { THREAD_DETAILS_PANEL_CHEVRON_CLASS } from "./threadDetailsPanelStyles";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import {
   nextPoolReset,
+  openRouterAgentUsage,
   poolSources,
   resolveThreadDetailsLimits,
   resolveThreadHttpQuotas,
@@ -68,6 +70,7 @@ const PACE_LABEL: Record<LimitPace, string> = {
 };
 
 export interface ThreadDetailsUsageInput {
+  readonly providerTurns?: readonly OrchestrationV2ProviderTurn[];
   readonly providerInstanceId: ProviderInstanceId | null;
   readonly model: string | null;
   readonly sources: UsageLimitSourceSnapshots;
@@ -292,6 +295,77 @@ export function ThreadDetailsUsage({
             </Collapsible>
           );
         })}
+      </div>
+    </ThreadDetailsSection>
+  );
+}
+
+export function ThreadDetailsAgentUsage({
+  providerTurns,
+}: Pick<ThreadDetailsUsageInput, "providerTurns">) {
+  const agent = useMemo(() => openRouterAgentUsage(providerTurns ?? []), [providerTurns]);
+  return agent ? <AgentUsage key={agent.latest?.id} agent={agent} /> : null;
+}
+
+function AgentUsage({ agent }: { agent: NonNullable<ReturnType<typeof openRouterAgentUsage>> }) {
+  const gt = useGT();
+  const locale = useFormattingLocale();
+  const [latestOnly, setLatestOnly] = useState(false);
+  const latest = agent.latest?.turnTokenUsage;
+  const selected = latestOnly && latest?.usageStatus === "complete" ? latest : null;
+  const input = latestOnly ? selected?.inputTokens : agent.input;
+  const cached = latestOnly ? selected?.cachedInputTokens : agent.cached;
+  const output = latestOnly ? selected?.outputTokens : agent.output;
+  const requests = latestOnly ? selected?.requestCount : agent.requests;
+  const usd = latestOnly ? selected?.providerCostUsd : agent.usd;
+  const count = (value: number | null | undefined) => value?.toLocaleString(locale) ?? "—";
+  const price =
+    usd == null
+      ? gt`Unavailable`
+      : usd > 0 && usd < 0.000001
+        ? "< $0.000001"
+        : usd.toLocaleString(locale, {
+            style: "currency",
+            currency: "USD",
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 6,
+          });
+  return (
+    <ThreadDetailsSection
+      headingId="thread-details-agent-usage"
+      title={gt`OpenRouter · This agent`}
+      actions={
+        agent.turns > 1 ? (
+          <Button size="xs" variant="ghost" onClick={() => setLatestOnly(!latestOnly)}>
+            {latestOnly ? gt`Show all` : gt`Last turn`}
+          </Button>
+        ) : undefined
+      }
+    >
+      <div className="grid gap-1 px-2.5 text-xs tabular-nums">
+        <div className="flex items-center justify-between gap-2">
+          <span className="truncate text-muted-foreground">
+            {latestOnly || agent.turns === 1
+              ? agent.latest?.model?.slice("openrouter/".length)
+              : gt`Loaded turns`}
+          </span>
+          <span className="shrink-0 font-medium" title={gt`Provider-reported cost in USD`}>
+            {price}
+          </span>
+        </div>
+        <dl className="grid grid-cols-[1fr_auto] gap-x-2 gap-y-1 text-2xs">
+          <dt>{gt`Completed turns`}</dt>
+          <dd className="text-right">{latestOnly ? 1 : count(agent.turns)}</dd>
+          <dt>{gt`Model requests`}</dt>
+          <dd className="text-right">{count(requests)}</dd>
+          <dt>{gt`Input tokens`}</dt>
+          <dd className="text-right">{count(input)}</dd>
+          <dt className="ps-2 text-muted-foreground">{gt`Of which cached`}</dt>
+          <dd className="text-right text-muted-foreground">{count(cached)}</dd>
+          <dt>{gt`Output tokens`}</dt>
+          <dd className="text-right">{count(output)}</dd>
+        </dl>
+        <p className="text-2xs text-muted-foreground">{gt`Excludes other agents. Missing data is never estimated.`}</p>
       </div>
     </ThreadDetailsSection>
   );

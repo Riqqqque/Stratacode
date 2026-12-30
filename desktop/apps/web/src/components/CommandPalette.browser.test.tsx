@@ -75,77 +75,80 @@ function makeProject(title: string): Project {
 }
 
 describe("CommandPalette open intents", () => {
-  it("opens a searched project's latest listed thread, not a newer subagent, delegated task, or parked thread", async () => {
-    const environmentId = EnvironmentId.make("local");
-    const projectId = ProjectId.make("acme");
-    const parentId = ThreadId.make("parent");
-    const delegatedId = ThreadId.make("delegated");
-    setup({
-      projects: [
-        {
-          id: projectId,
-          environmentId,
-          title: "Acme",
-          workspaceRoot: "/work/acme",
-          repositoryIdentity: null,
-          defaultModelSelection: null,
-          createdAt: "2026-03-01T00:00:00.000Z",
-          updatedAt: "2026-03-01T00:00:00.000Z",
-          scripts: [],
-        },
-      ],
-      threads: [
-        makeThreadFixture({
-          id: parentId,
-          environmentId,
-          projectId,
-          latestUserMessageAt: "2026-03-02T00:00:00.000Z",
-        }),
-        makeThreadFixture({
-          id: ThreadId.make("subagent"),
-          environmentId,
-          projectId,
-          updatedAt: "2026-03-03T00:00:00.000Z",
-          lineage: {
-            rootThreadId: parentId,
-            parentThreadId: parentId,
-            relationshipToParent: "subagent",
-          },
-        }),
-        makeThreadFixture({
-          id: delegatedId,
-          environmentId,
-          projectId,
-          latestUserMessageAt: "2026-03-04T00:00:00.000Z",
-          delegatedFrom: {
+  it.each([false, true])(
+    "opens the latest listed chat, excluding newer subagents, delegated tasks and snoozed chats (legacy settled flag: %s)",
+    async (legacySettled) => {
+      const environmentId = EnvironmentId.make("local");
+      const projectId = ProjectId.make("acme");
+      const parentId = ThreadId.make("parent");
+      const delegatedId = ThreadId.make("delegated");
+      setup({
+        projects: [
+          {
+            id: projectId,
             environmentId,
-            threadId: parentId,
-            title: "Parent",
+            title: "Acme",
+            workspaceRoot: "/work/acme",
+            repositoryIdentity: null,
+            defaultModelSelection: null,
+            createdAt: "2026-03-01T00:00:00.000Z",
+            updatedAt: "2026-03-01T00:00:00.000Z",
+            scripts: [],
           },
-        }),
-        makeThreadFixture({
-          id: ThreadId.make("settled"),
-          environmentId,
-          projectId,
-          latestUserMessageAt: "2026-03-05T00:00:00.000Z",
-          settledOverride: "settled",
-        }),
-        makeThreadFixture({
-          id: ThreadId.make("snoozed"),
-          environmentId,
-          projectId,
-          latestUserMessageAt: "2026-03-06T00:00:00.000Z",
-          snoozedUntil: "2999-01-01T00:00:00.000Z",
-        }),
-      ],
-    });
-    await using screen = await render(<CommandPalette>{null}</CommandPalette>);
+        ],
+        threads: [
+          makeThreadFixture({
+            id: parentId,
+            environmentId,
+            projectId,
+            latestUserMessageAt: "2026-03-02T00:00:00.000Z",
+            ...(legacySettled ? { settledOverride: "settled" as const } : {}),
+          }),
+          makeThreadFixture({
+            id: ThreadId.make("subagent"),
+            environmentId,
+            projectId,
+            updatedAt: "2026-03-03T00:00:00.000Z",
+            lineage: {
+              rootThreadId: parentId,
+              parentThreadId: parentId,
+              relationshipToParent: "subagent",
+            },
+          }),
+          makeThreadFixture({
+            id: delegatedId,
+            environmentId,
+            projectId,
+            latestUserMessageAt: "2026-03-04T00:00:00.000Z",
+            delegatedFrom: {
+              environmentId,
+              threadId: parentId,
+              title: "Parent",
+            },
+          }),
+          makeThreadFixture({
+            id: ThreadId.make("older"),
+            environmentId,
+            projectId,
+            latestUserMessageAt: "2026-03-01T00:00:00.000Z",
+          }),
+          makeThreadFixture({
+            id: ThreadId.make("snoozed"),
+            environmentId,
+            projectId,
+            latestUserMessageAt: "2026-03-06T00:00:00.000Z",
+            snoozedUntil: "2999-01-01T00:00:00.000Z",
+          }),
+        ],
+      });
+      await using screen = await render(<CommandPalette>{null}</CommandPalette>);
 
-    openCommandPalette({ query: "Acme" });
-    await page.getByRole("option", { name: /Acme/ }).first().click();
+      openCommandPalette({ query: "Acme" });
+      await page.getByRole("option", { name: /Acme/ }).first().click();
 
-    await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/parent"));
-  });
+      await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe("/local/parent"));
+    },
+  );
 
   it("numbers filtered New thread in... rows from 1 and jumps to them", async () => {
     using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");

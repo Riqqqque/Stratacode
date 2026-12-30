@@ -6,6 +6,10 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
 import * as Electron from "electron";
+import { readFileSync, existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { join } from "node:path";
+import { repairShortcuts } from "./WindowsShortcuts.ts";
 
 export interface ElectronAppMetadata {
   readonly appVersion: string;
@@ -202,6 +206,34 @@ export const make = ElectronApp.of({
   setAppUserModelId: Effect.fn("ElectronApp.setAppUserModelId")(function (id) {
     return Effect.sync(() => {
       Electron.app.setAppUserModelId(id);
+      if (process.platform === "win32" && Electron.app.isPackaged) {
+        void Electron.app
+          .whenReady()
+          .then(() => {
+            const digest = createHash("sha256")
+              .update(
+                readFileSync(
+                  join(Electron.app.getAppPath(), "apps/desktop/prod-resources/icon.ico"),
+                ),
+              )
+              .digest("hex")
+              .slice(0, 16);
+            const icon = join(process.resourcesPath, "Stratacode-" + digest + ".ico");
+            const exe = Electron.app.getPath("exe");
+            repairShortcuts(
+              Electron.shell,
+              exe,
+              process.env.LOCALAPPDATA ?? "",
+              Electron.app.getPath("appData"),
+              Electron.app.getPath("desktop"),
+              existsSync(icon) ? icon : exe,
+              id,
+            );
+          })
+          .catch(() => {
+            // Explorer integration is optional. Keep the app usable if it is unavailable.
+          });
+      }
     });
   }),
   getAppMetrics: Effect.sync(() => Electron.app.getAppMetrics()),

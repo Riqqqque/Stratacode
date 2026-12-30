@@ -3,12 +3,13 @@ import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environ
 import type { ContextMenuSource } from "@t3tools/contracts";
 import { ChevronDownIcon, PinIcon, PlusIcon, SettingsIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
-import { memo, useState } from "react";
+import { memo, type ReactNode, useState } from "react";
 
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { contextMenuSourceOf } from "../../contextMenuSource";
+import type { DropSide } from "./projectChatOrder";
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import { useUiStateStore } from "../../uiStateStore";
 import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.logic";
@@ -43,12 +44,13 @@ export function sidebarFolderRowId(projectKey: string) {
 /** The header summarizes activity only while its chats are hidden. */
 export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHeader(props: {
   group: SidebarProjectSnapshot;
+  customIcon?: ReactNode;
   collapsed: boolean;
   count: number;
   hiddenThreads: readonly EnvironmentThreadShell[];
   onDragProject: ((key: string | null) => void) | undefined;
   draggedProject: SidebarProjectSnapshot | undefined;
-  onDropProject: (group: SidebarProjectSnapshot) => void;
+  onDropProject: (group: SidebarProjectSnapshot, side: DropSide) => void;
   onToggle: (group: SidebarProjectSnapshot) => void;
   onNewThread: (group: SidebarProjectSnapshot) => void;
   onOpenSettings: (group: SidebarProjectSnapshot) => void;
@@ -61,14 +63,18 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
   const gt = useGT();
   const m = useMessages();
   const { group, collapsed, hiddenThreads } = props;
-  const [dragOver, setDragOver] = useState(false);
+  const [dragOver, setDragOver] = useState<DropSide | null>(null);
+  const sideAt = (element: HTMLElement, y: number): DropSide => {
+    const rect = element.getBoundingClientRect();
+    return y < rect.top + rect.height / 2 ? "before" : "after";
+  };
   const [cutOffName, setCutOffName] = useState<string | null>(null);
   const canDrop =
     props.onDragProject &&
     props.draggedProject &&
     props.draggedProject !== group &&
     folderSection(props.draggedProject) === folderSection(group);
-  if (dragOver && !canDrop) setDragOver(false);
+  if (dragOver && !canDrop) setDragOver(null);
   const rowId = sidebarFolderRowId(group.projectKey);
   const localLastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
   const hasHiddenThreads = hiddenThreads.length > 0;
@@ -106,7 +112,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
           if (!canDrop || !event.dataTransfer.types.includes(PROJECT_DRAG_TYPE)) return;
           event.preventDefault();
           event.dataTransfer.dropEffect = "move";
-          setDragOver(true);
+          setDragOver(sideAt(event.currentTarget, event.clientY));
         }}
         onDragLeave={(event) => {
           if (
@@ -114,15 +120,15 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             event.currentTarget.contains(event.relatedTarget)
           )
             return;
-          setDragOver(false);
+          setDragOver(null);
         }}
         onDrop={(event) => {
           if (!canDrop || !event.dataTransfer.types.includes(PROJECT_DRAG_TYPE)) return;
           event.preventDefault();
-          setDragOver(false);
-          props.onDropProject(group);
+          setDragOver(null);
+          props.onDropProject(group, sideAt(event.currentTarget, event.clientY));
         }}
-        data-thread-move-over={dragOver ? "" : undefined}
+        data-folder-drop={dragOver ?? undefined}
         onClick={() => props.onToggle(group)}
         onContextMenu={(event) => {
           event.preventDefault();
@@ -132,7 +138,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             contextMenuSourceOf(event),
           );
         }}
-        className="flex h-[1.875rem] min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md ps-(--sidebar-row-content-inset) pe-1 pointer-coarse:h-10 [&[draggable=true]]:cursor-grab text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70"
+        className="flex h-[1.875rem] min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md ps-(--sidebar-row-content-inset) pe-1 pointer-coarse:h-10 [&[draggable=true]]:cursor-grab text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-thread-move-over:bg-sidebar-row-hover data-thread-move-over:ring-1 data-thread-move-over:ring-inset data-thread-move-over:ring-primary/70 data-[folder-drop=before]:shadow-[inset_0_2px_var(--primary)] data-[folder-drop=after]:shadow-[inset_0_-2px_var(--primary)]"
       >
         <ChevronDownIcon
           aria-hidden
@@ -141,6 +147,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
             collapsed && "-rotate-90 rtl:rotate-90",
           )}
         />
+        {props.customIcon}
         <SharedTooltipTrigger
           render={
             <span

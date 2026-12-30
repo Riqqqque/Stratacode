@@ -7,6 +7,41 @@ import {
 } from "./CodexDeveloperInstructions.ts";
 
 describe("buildCodexAdditionalContext", () => {
+  it("reserves the worker policy for opted-in Astra and respects native tool availability", () => {
+    for (const model of ["gpt-6.3-astra", "gpt-6.2-sol", "custom-astra"]) {
+      for (const localAstraWorkers of [false, true]) {
+        for (const nativeSubagents of [false, true]) {
+          const ctx = buildCodexAdditionalContext(
+            { model },
+            {
+              browser: false,
+              device: false,
+              nativeSubagents,
+              localAstraWorkers,
+            },
+          );
+          const route = ctx.t3_code_worker_routing?.value;
+          if (!localAstraWorkers || model !== "gpt-6.3-astra") {
+            NodeAssert.equal(route, undefined);
+            continue;
+          }
+          NodeAssert.ok(
+            route && Buffer.byteLength(route) < CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES,
+          );
+          NodeAssert.equal(route.includes("spawn_agent"), nativeSubagents);
+          for (const word of [
+            "Blender",
+            "opencode-go/deepseek-v4.1-flash",
+            "delegate_task",
+            "independent checks",
+            "keep the work on Astra",
+          ]) {
+            NodeAssert.ok(route.includes(word));
+          }
+        }
+      }
+    }
+  });
   describe.each([
     { model: "custom-model", modelName: "Custom 🦊 Model", reasoningEffort: "xhigh" },
   ])("with runtime $model", (runtime) => {
@@ -79,6 +114,8 @@ it("retains routing, privacy and tool availability in every Codex configuration"
               NodeAssert.ok(text.includes(name), name);
             NodeAssert.equal(text.includes("device_open"), device);
             NodeAssert.equal(text.includes("preview_open"), browser);
+            NodeAssert.equal(text.includes("t3_brave"), browser);
+            NodeAssert.ok(!text.includes("preview_* exclusively"));
             NodeAssert.equal(text.includes("spawn_agent"), nativeSubagents);
             NodeAssert.equal(text.includes("t3_widget_set"), homeWidgets);
             NodeAssert.equal(text.includes("t3_feedback"), agentFeedback !== "off");

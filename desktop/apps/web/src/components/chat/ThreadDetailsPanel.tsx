@@ -28,6 +28,7 @@ import { ThreadServersPanel } from "./ThreadServersPanel";
 import {
   ThreadDetailsContext,
   ThreadDetailsUsage,
+  ThreadDetailsAgentUsage,
   type ThreadDetailsUsageInput,
 } from "./ThreadDetailsUsage";
 import { ThreadDetailsTasks } from "./ThreadDetailsTasks";
@@ -349,6 +350,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               cwd={props.gitCwd}
             />
           ) : null,
+          agentUsage:
+            visible.agentUsage && props.usage.providerTurns ? (
+              <ThreadDetailsAgentUsage providerTurns={props.usage.providerTurns} />
+            ) : null,
           context:
             visible.context && props.usage.contextWindow ? (
               <ThreadDetailsContext usage={props.usage.contextWindow} />

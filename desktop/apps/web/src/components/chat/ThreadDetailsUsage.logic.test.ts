@@ -1,6 +1,7 @@
 import {
   ProviderDriverKind,
   ProviderInstanceId,
+  ProviderTurnId,
   type ServerProvider,
   type ServerProviderUsageLimits,
   type UsageLimitSourceSnapshot,
@@ -8,7 +9,86 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { poolSources, resolveThreadDetailsLimits } from "./ThreadDetailsUsage.logic";
+import {
+  openRouterAgentUsage,
+  poolSources,
+  resolveThreadDetailsLimits,
+} from "./ThreadDetailsUsage.logic";
+
+describe("OpenRouter agent totals", () => {
+  const row = {
+    id: ProviderTurnId.make("turn-1"),
+    status: "completed",
+    model: "openrouter/meta/muse-ember-1.1",
+    completedAt: null,
+    turnTokenUsage: {
+      usageStatus: "complete",
+      usageScope: "main_agent",
+      inputTokens: 100,
+      cachedInputTokens: 80,
+      outputTokens: 25,
+      requestCount: 2,
+      hasSubagents: true,
+      providerCostUsd: 0.005,
+      otherUsage: { inputTokens: 999, outputTokens: 200 },
+    },
+  } as const;
+  const second = {
+    ...row,
+    id: ProviderTurnId.make("turn-2"),
+    model: "openrouter/deepseek/test-model",
+  };
+  it("uses each completed provider turn once without counting cache or other agents twice", () => {
+    expect(
+      openRouterAgentUsage([
+        row,
+        row,
+        second,
+        { ...row, status: "running" },
+        { ...second, model: "other" },
+      ]),
+    ).toMatchObject({
+      turns: 2,
+      input: 200,
+      cached: 160,
+      output: 50,
+      requests: 4,
+      usd: 0.01,
+      latest: second,
+    });
+    expect(openRouterAgentUsage([{ ...row, status: "cancelled" }])).toBeNull();
+  });
+  it("preserves older token reports without implying a zero or partial cost", () => {
+    const legacy = {
+      ...row,
+      turnTokenUsage: {
+        usageStatus: "complete",
+        usageScope: "main_agent",
+        inputTokens: 1,
+        outputTokens: 2,
+        hasSubagents: false,
+      },
+    } as const;
+    expect(openRouterAgentUsage([legacy, second])).toMatchObject({
+      input: 101,
+      output: 27,
+      requests: null,
+      usd: null,
+      cached: null,
+    });
+    expect(
+      openRouterAgentUsage([
+        { ...row, turnTokenUsage: { ...row.turnTokenUsage, providerCostUsd: 0 } },
+      ])?.usd,
+    ).toBe(0);
+    expect(
+      openRouterAgentUsage([
+        { ...row, turnTokenUsage: { ...row.turnTokenUsage, usageStatus: "partial" } },
+        second,
+      ]),
+    ).toMatchObject({ input: null, output: null, usd: null });
+  });
+});
 
 const now = Date.parse("2026-10-30T12:00:00.000Z");
 const checkedAt = "2026-10-30T11:59:00.000Z";

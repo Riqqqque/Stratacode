@@ -112,7 +112,7 @@ function setup() {
 }
 
 it.each([{ legacy: false, encoded: false }])(
-  "resolves an unloaded thread with its icon and the correct destination, %j",
+  "resolves an unloaded thread without a project tile and with the correct destination, %j",
   async ({ legacy, encoded }) => {
     const { reply, registry } = setup();
     using _registry = { [Symbol.dispose]: () => registry.dispose() };
@@ -152,7 +152,7 @@ it.each([{ legacy: false, encoded: false }])(
     );
     const link = screen.getByRole("link", { name: "Thread, Older essay" });
     await expect.element(link).toBeVisible();
-    await expect.element(screen.getByRole("img", { name: "Essays project icon" })).toBeVisible();
+    await expect.element(screen.getByRole("img", { name: "Essays project icon" })).not.toBeInTheDocument();
     await link.click();
     await vi.waitFor(() =>
       expect(screen.router?.state.location.pathname).toBe(

@@ -103,6 +103,7 @@ import { Button } from "../ui/button";
 import { DraftInput } from "../ui/draft-input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
+import { useSidebarForecasts } from "../usage/useSidebarForecasts";
 import { ScopedSwitch } from "./ScopedSwitch";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -495,6 +496,7 @@ function AboutVersionSection() {
 export function useSettingsRestore(onRestored?: () => void) {
   const messages = useMessages();
   const gt = useGT();
+  const [showForecasts, setShowForecasts] = useSidebarForecasts();
   const [hiddenNavigationEntries, setHiddenNavigationEntries] = useHiddenNavigationEntries();
   const [resizeImageAttachments, setResizeImageAttachments] = useResizeImageAttachments();
   const {
@@ -516,6 +518,7 @@ export function useSettingsRestore(onRestored?: () => void) {
   const isBackgroundActivityDirty = hasChangedBackgroundActivitySettings(settings);
 
   const changedSettingLabels = [
+    ...(!showForecasts ? [gt`Sidebar usage estimates`] : []),
     ...(hiddenNavigationEntries.length > 0 ? [gt`Navigation entries`] : []),
     ...(theme !== "system" ? [gt`Theme`] : []),
     ...(!followSystem ? [gt`Follow system`] : []),
@@ -812,6 +815,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       enableAgentBrowserAccess: DEFAULT_UNIFIED_SETTINGS.enableAgentBrowserAccess,
     });
     setHiddenNavigationEntries([]);
+    setShowForecasts(true);
     setResizeImageAttachments(DEFAULT_RESIZE_IMAGE_ATTACHMENTS);
     onRestored?.();
   };
@@ -823,6 +827,7 @@ export function useSettingsRestore(onRestored?: () => void) {
 }
 
 export function GeneralSettingsPanel() {
+  const [showForecasts, setShowForecasts] = useSidebarForecasts();
   const gt = useGT();
   const m = useMessages();
   const setting = useSearchableSetting();
@@ -1147,6 +1152,25 @@ export function GeneralSettingsPanel() {
                 updateSettings({ usageLimitsShowUsed: Boolean(checked) })
               }
               aria-label={gt`Show usage consumed`}
+            />
+          }
+        />
+        <SettingsRow
+          {...setting("sidebar-usage-estimates")}
+          resetAction={
+            !showForecasts ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset sidebar usage estimates to default`}
+                onClick={() => setShowForecasts(true)}
+              />
+            ) : null
+          }
+          description={gt`Show time to the limit beside each allowance when usage is ahead of pace. Hover over usage for the full estimate even when this is off.`}
+          control={
+            <Switch
+              checked={showForecasts}
+              onCheckedChange={setShowForecasts}
+              aria-label={gt`Sidebar usage estimates`}
             />
           }
         />

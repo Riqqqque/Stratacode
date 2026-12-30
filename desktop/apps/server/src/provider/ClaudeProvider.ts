@@ -243,12 +243,24 @@ const CLAUDE_CAPABILITIES_PROBE_SETTING_SOURCES = [
  * mount that stops answering freezes the server. The server's spawner launches the CLI from the
  * process launcher and enters the cwd in the child.
  */
-function spawnClaudeProbeThroughLauncher(launch: LaunchedChild.Spawn) {
-  return ({ command, args, cwd, env, signal }: ClaudeSpawnOptions) =>
+function spawnClaudeProbeThroughLauncher(launch: LaunchedChild.Spawn, probeSignal: AbortSignal) {
+  return ({ command, args, cwd, env, signal }: ClaudeSpawnOptions) => {
     // The probe ignores stderr.
-    launch(command, args, { cwd, env, signal, stdio: ["pipe", "pipe", "ignore"] }) as ReturnType<
-      NonNullable<ClaudeQueryOptions["spawnClaudeCodeProcess"]>
-    >;
+    const child = launch(command, args, {
+      cwd,
+      env,
+      signal,
+      stdio: ["pipe", "pipe", "ignore"],
+    });
+    // The SDK gives an aborted CLI two seconds to exit before it aborts `signal`. One that has not
+    // started would spend them queued for a path check, ahead of the next health check.
+    const cancelPending = () => {
+      if (child.pid === undefined) child.kill();
+    };
+    if (probeSignal.aborted) cancelPending();
+    else probeSignal.addEventListener("abort", cancelPending, { once: true });
+    return child as ReturnType<NonNullable<ClaudeQueryOptions["spawnClaudeCodeProcess"]>>;
+  };
 }
 
 /** Windows runs CreateProcess on the calling thread, so the probe launches from a launcher thread. */
@@ -268,14 +280,26 @@ export function buildClaudeCapabilitiesProbeQueryOptions(input: {
   readonly cwd: string | undefined;
   readonly managedMcpConfig: boolean;
   readonly spawnVia: LaunchedChild.Spawn | "launcher-thread" | undefined;
+  readonly onWindowsChild?: (child: ReturnType<typeof spawnClaudeProbeOffThread>) => void;
   readonly settingsFile?: string | undefined;
 }): ClaudeQueryOptions {
   const { spawnVia } = input;
   return {
     ...(spawnVia === "launcher-thread"
-      ? { spawnClaudeCodeProcess: spawnClaudeProbeOffThread }
+      ? {
+          spawnClaudeCodeProcess: (options: ClaudeSpawnOptions) => {
+            const child = spawnClaudeProbeOffThread(options);
+            input.onWindowsChild?.(child);
+            return child;
+          },
+        }
       : spawnVia !== undefined
-        ? { spawnClaudeCodeProcess: spawnClaudeProbeThroughLauncher(spawnVia) }
+        ? {
+            spawnClaudeCodeProcess: spawnClaudeProbeThroughLauncher(
+              spawnVia,
+              input.abortController.signal,
+            ),
+          }
         : {}),
     persistSession: false,
     pathToClaudeCodeExecutable: input.executablePath,
@@ -554,8 +578,36 @@ const probeClaudeCapabilities = (
   const includeUsage = includeStatus !== false;
   const includeSettings = includeStatus === true;
   const abort = new AbortController();
-  const abortProbe = Effect.sync(() => {
+  let windowsChild: ReturnType<typeof spawnClaudeProbeOffThread> | undefined;
+  const abortProbe = Effect.suspend(() => {
     if (!abort.signal.aborted) abort.abort();
+    // The SDK abort only requests shutdown. Windows locks a running CLI's working directory
+    // until process exit, so the caller cannot safely move or remove that workspace yet.
+    const child = windowsChild;
+    if (!child) return Effect.void;
+    return Effect.callback<void>((resume) => {
+      if (child.exited) return resume(Effect.void);
+      const finished = () => {
+        child.off("exit", finished);
+        child.off("error", failedToStart);
+        resume(Effect.void);
+      };
+      const failedToStart = () => {
+        if (!child.spawned) finished();
+      };
+      child.once("exit", finished);
+      child.once("error", failedToStart);
+      return Effect.sync(() => {
+        child.off("exit", finished);
+        child.off("error", failedToStart);
+      });
+    }).pipe(
+      // A launcher stuck inside CreateProcess must not hang an interrupted status check.
+      Effect.timeoutOrElse({
+        duration: DEFAULT_TIMEOUT_MS,
+        orElse: () => Effect.logWarning("Claude capability probe did not exit after cancellation."),
+      }),
+    );
   });
   return Effect.gen(function* () {
     const claudeEnvironment = yield* makeClaudeEnvironment(claudeSettings, environment);
@@ -617,6 +669,9 @@ const probeClaudeCapabilities = (
             cwd,
             managedMcpConfig,
             spawnVia,
+            onWindowsChild: (child) => {
+              windowsChild = child;
+            },
             settingsFile,
           }),
         });

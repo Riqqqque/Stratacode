@@ -47,6 +47,20 @@ describe("WsRpcClientGroup shell stream", () => {
     expect(() => decodeThreadUpdated({ id })).toThrow();
   });
 
+  it("keeps the recently reused shell when the 64-entry cache fills", () => {
+    const read = (index: number) =>
+      decodeThreadUpdated(wireThread({ id: ThreadId.make(`thread-lru-${index}`) }));
+    const hot = read(0);
+    const cold = read(1);
+    expect(hot).toBeDefined();
+    expect(cold).toBeDefined();
+    for (let i = 2; i < 64; i++) read(i);
+    expect(read(0)).toBe(hot);
+    read(64);
+    expect(read(0)).toBe(hot);
+    expect(read(1)).not.toBe(cold);
+  });
+
   it("decodes synchronized markers with and without throughSequence", () => {
     expect(
       decodeChunk([{ kind: "synchronized" }, { kind: "synchronized", throughSequence: 10_900 }]),

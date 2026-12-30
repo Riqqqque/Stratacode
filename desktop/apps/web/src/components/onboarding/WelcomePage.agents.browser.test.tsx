@@ -518,6 +518,30 @@ it("has two steps when the sign-in page finishes the sign-in on this machine", a
   expect(pageText()).toContain("Finish signing in at claude.ai.");
 });
 
+it("keeps Set up all moving after an installer fails and returns to its retry", async () => {
+  setup([agent("claudeAgent", "Claude Code", notInstalled), agent("codex", "Codex", signedOut)]);
+  signInsStartWith({ codex: codexDeviceCode });
+  await using _screen = await mountWelcome();
+  await click("Set up all");
+  await vi.waitFor(() => expect(state.startProviderInstall).toHaveBeenCalledOnce());
+  await act(async () =>
+    setInstall(
+      "claudeAgent",
+      install({ operationId: "claudeAgent-install", phase: "failed", message: "Download failed." }),
+    ),
+  );
+  await vi.waitFor(() => expect(pageText()).toContain("K7QF-2MXD"));
+  expect(pageText()).toContain("Download failed.");
+  await act(async () => {
+    setAuth("codex", signIn("codex", { phase: "succeeded" }));
+    setProviders([agent("claudeAgent", "Claude Code", notInstalled), agent("codex", "Codex")]);
+  });
+  await vi.waitFor(() => button("Retry"));
+  await click("Retry");
+  await vi.waitFor(() => expect(state.startProviderInstall).toHaveBeenCalledTimes(2));
+  expect(state.startProviderAuth).toHaveBeenCalledOnce();
+});
+
 it("shows why an install failed and tries again on Retry", async () => {
   setup([agent("claudeAgent", "Claude Code", notInstalled), agent("codex", "Codex")]);
   await using _screen = await mountWelcome();

@@ -29,6 +29,7 @@ import * as AdapterHarness from "@t3tools/provider-testing/adapterHarness";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { compactDynamicToolOutput, toolOutputImages } from "@t3tools/shared/toolOutput";
+import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -63,6 +64,7 @@ import {
   makeSessionTreeFake,
   pi,
   piRef,
+  piSessionPath,
   recordedIdleState,
   sessionMessage,
   textResult,
@@ -74,7 +76,7 @@ import {
   PI_T3_PREPARED_COMPACTION_COMMAND,
   PI_T3_SERVICE_TIER_COMMAND,
 } from "./mcpExtensionSource.ts";
-import { makePiRpcConnection } from "./rpc.ts";
+import { makePiRpcConnection, PiRpcTimeoutError } from "./rpc.ts";
 
 const layerTest = AdapterHarness.testLayer();
 const decodeQuestions = Schema.decodeUnknownSync(Schema.Array(OrchestrationV2UserInputQuestion));
@@ -490,7 +492,7 @@ describe("PiAdapter", () => {
       });
       yield* fake.takeRequest("extension_ui_response");
 
-      fake.queueState({ sessionFile: "/fake/rolled-back-session.jsonl" });
+      fake.queueState({ sessionFile: piSessionPath("/fake/rolled-back-session.jsonl") });
       yield* fake.emit({
         type: "response",
         id: fork["id"],
@@ -503,7 +505,7 @@ describe("PiAdapter", () => {
       if (result._tag !== "Success") return;
       assert.equal(
         result.success.providerThread.nativeThreadRef?.nativeId,
-        "/fake/rolled-back-session.jsonl",
+        piSessionPath("/fake/rolled-back-session.jsonl"),
       );
 
       const turn = yield* thread.startTurn("Hello pi");
@@ -788,7 +790,7 @@ describe("PiAdapter", () => {
       yield* Deferred.await(reading);
       yield* TestClock.adjust(Duration.millis(16_820));
       yield* fake.resolveDeferredState(
-        recordedIdleState(FAKE_SESSION_FILE.replace("/--workspace--/", "/--workspace--/./")),
+        recordedIdleState(FAKE_SESSION_FILE.replace("0001_abc.jsonl", "./0001_abc.jsonl")),
       );
       const thread = yield* Fiber.join(registering);
       assert.equal(thread.currentProviderThread().id, persisted.id);
@@ -842,7 +844,7 @@ describe("PiAdapter", () => {
         });
         assert.include(failed.lastSpawn().args, "--session");
         yield* Deferred.await(transportDown);
-        replacement.queueState({ sessionFile: "/fake/default-session.jsonl" });
+        replacement.queueState({ sessionFile: piSessionPath("/fake/default-session.jsonl") });
 
         const resumed = yield* harness.session.resumeThread({ providerThread });
         assert.equal(spawnCount, 2);
@@ -868,7 +870,7 @@ describe("PiAdapter", () => {
       const host = yield* ProviderHost.ProviderHost;
       const fs = yield* FileSystem.FileSystem;
       const forkFake = yield* makeFakePi();
-      const forkFile = "/fake/forked-into-worktree.jsonl";
+      const forkFile = piSessionPath("/fake/forked-into-worktree.jsonl");
       const { fake, harness, thread } = yield* openPi({
         forkFake,
         // A relative --session-dir makes Pi report a cwd-relative file; another cwd must not reread it.
@@ -882,7 +884,7 @@ describe("PiAdapter", () => {
 
       const dir = yield* fs.makeTempDirectoryScoped();
       const sessionAt = Effect.fn("PiTest.sessionAt")(function* (sessionCwd: string) {
-        const file = `${dir}/${sessionCwd.length}.jsonl`;
+        const file = piSessionPath(dir, `${sessionCwd.length}.jsonl`);
         yield* fs.writeFileString(
           file,
           `${JSON.stringify({ type: "session", version: 3, id: "s", cwd: sessionCwd })}\n{}\n`,
@@ -927,7 +929,7 @@ describe("PiAdapter", () => {
     Effect.gen(function* () {
       const { fake, harness, thread } = yield* openPi();
       const providerThread = thread.currentProviderThread();
-      fake.queueState({ sessionFile: "/fake/other-session.jsonl" });
+      fake.queueState({ sessionFile: piSessionPath("/fake/other-session.jsonl") });
       fake.vetoNextSwitch();
       assert.match(
         String((yield* thread.resume().pipe(Effect.flip)).cause),
@@ -973,7 +975,7 @@ describe("PiAdapter", () => {
         pi.confirm("detached-compaction-dialog", "Continue?"),
       );
       yield* harness.awaitRequest();
-      failing.queueState({ sessionFile: "/fake/other-session.jsonl" });
+      failing.queueState({ sessionFile: piSessionPath("/fake/other-session.jsonl") });
       yield* thread.resume().pipe(Effect.flip);
 
       const fresh = yield* harness.ensureThread({
@@ -1019,7 +1021,7 @@ describe("PiAdapter", () => {
       );
 
       fake.queueState({
-        sessionFile: "/fake/replacement.jsonl",
+        sessionFile: piSessionPath("/fake/replacement.jsonl"),
         model: { provider: "anthropic", id: "small", contextWindow: 32_000 },
       });
       yield* harness.ensureThread({
@@ -1159,7 +1161,7 @@ describe("PiAdapter", () => {
     Effect.gen(function* () {
       const { fake, harness, thread } = yield* openPi();
       assert.equal(thread.currentProviderThread().nativeThreadRef?.nativeId, FAKE_SESSION_FILE);
-      const childFile = "/fake/extension-child.jsonl";
+      const childFile = piSessionPath("/fake/extension-child.jsonl");
 
       // An extension command such as /handoff calls ctx.newSession(); later prompts go to its file.
       const handoff = yield* thread.startTurn("/handoff");
@@ -1276,7 +1278,7 @@ describe("PiAdapter", () => {
     ({ historical }) =>
       Effect.gen(function* () {
         const forkFake = yield* makeFakePi();
-        const forkFile = "/fake/forked.jsonl";
+        const forkFile = piSessionPath("/fake/forked.jsonl");
         const { fake, harness, thread } = yield* openPi({ forkFake });
         const source = thread.currentProviderThread();
         const turns = historical
@@ -2190,9 +2192,60 @@ describe("PiAdapter", () => {
         inputTokens: 83_841,
         cachedInputTokens: 41_825,
         cacheCreationTokens: 41_998,
+        requestCount: 2,
         outputTokens: 176,
       });
+      assert.isUndefined(completed.providerTurn.turnTokenUsage?.providerCostUsd);
     }),
+  );
+
+  piEach(
+    ["reported", "missing", "estimated", "negative", "free"] as const,
+    "only publishes a fully reported OpenRouter cost: %s",
+    (sample) =>
+      Effect.gen(function* () {
+        const { fake, harness, thread } = yield* openPi();
+        yield* thread.startTurn("Hello pi");
+        yield* fake.takeRequest("prompt");
+        const response = (cost: unknown) => ({
+          type: "message_end",
+          message: {
+            role: "assistant",
+            provider: "openrouter",
+            model: "meta/muse-ember-1.1",
+            content: [],
+            usage: { input: 25, output: 7, cacheRead: 200, cost },
+          },
+        });
+        yield* fake.emitAll(
+          pi.promptAck(),
+          pi.agentStart,
+          pi.assistantStart,
+          response({ totalFromProvider: true, total: sample === "free" ? 0 : 0.25 }),
+          pi.assistantStart,
+          response(
+            sample === "missing"
+              ? undefined
+              : {
+                  totalFromProvider: sample !== "estimated",
+                  total: sample === "negative" ? -1 : sample === "free" ? 0 : 0.125,
+                },
+          ),
+          pi.agentEnd(),
+          pi.settled(),
+        );
+        const event = yield* harness.awaitEventOf(
+          "provider_turn.updated",
+          (e) => e.providerTurn.status === "completed",
+        );
+        const usage = event.providerTurn.turnTokenUsage;
+        assert.equal(usage?.requestCount, 2);
+        assert.equal(usage?.inputTokens, 450);
+        assert.equal(
+          usage?.providerCostUsd,
+          sample === "reported" ? 0.375 : sample === "free" ? 0 : undefined,
+        );
+      }),
   );
 
   piEach(
@@ -2225,6 +2278,72 @@ describe("PiAdapter", () => {
         yield* turn.awaitTerminal();
         assert.equal(harness.eventsOf("message.updated")[0]?.message.text, "Answer");
       }),
+  );
+
+  piTest(
+    "publishes a streamed block's running node once and each message before its turn item",
+    Effect.gen(function* () {
+      const { fake, harness, thread } = yield* openPi();
+      const turn = yield* thread.startTurn("Hello pi");
+      yield* fake.takeRequest("prompt");
+      const update = (type: string, contentIndex: number, extra: Record<string, string>) => ({
+        type: "message_update",
+        assistantMessageEvent: { type, contentIndex, ...extra },
+      });
+      // The status shows that Pi's chunk was read before the clock passes the flush.
+      const flushAfter = Effect.fn("PiTest.flushAfter")(function* (
+        key: string,
+        record: Record<string, unknown>,
+      ) {
+        yield* fake.emitAll(record, pi.status(key, "done", key));
+        yield* harness.awaitEventOf("provider_session.updated", (e) =>
+          (e.providerSession.extensionStatuses ?? []).some((s) => s.key === key),
+        );
+        yield* TestClock.adjust(Duration.millis(60));
+      });
+      yield* fake.emitAll(pi.promptAck(), pi.agentStart, pi.assistantStart);
+      yield* flushAfter("a", update("thinking_delta", 0, { delta: "Let me " }));
+      yield* flushAfter("b", update("thinking_delta", 0, { delta: "think" }));
+      yield* fake.emit(update("thinking_end", 0, { thinking: "Let me think" }));
+      yield* flushAfter("c", update("text_delta", 1, { delta: "Hel" }));
+      yield* flushAfter("d", update("text_delta", 1, { delta: "lo" }));
+      yield* fake.emitAll(
+        update("text_end", 1, { content: "Hello" }),
+        pi.assistantEnd(),
+        pi.settled(),
+      );
+      yield* turn.awaitTerminal();
+
+      assert.deepEqual(
+        harness.events().flatMap((e) => {
+          if (e.type === "message.updated") return [`message: ${e.message.text}`];
+          if (e.type === "node.updated") {
+            return e.node.kind === "reasoning" || e.node.kind === "assistant_message"
+              ? [`${e.node.kind} node ${e.node.status}`]
+              : [];
+          }
+          return e.type === "turn_item.updated" &&
+            (e.turnItem.type === "reasoning" || e.turnItem.type === "assistant_message")
+            ? [`${e.turnItem.type} item: ${e.turnItem.text}`]
+            : [];
+        }),
+        [
+          "reasoning node running",
+          "reasoning item: Let me ",
+          "reasoning item: Let me think",
+          "reasoning node completed",
+          "reasoning item: Let me think",
+          "assistant_message node running",
+          "message: Hel",
+          "assistant_message item: Hel",
+          "message: Hello",
+          "assistant_message item: Hello",
+          "assistant_message node completed",
+          "message: Hello",
+          "assistant_message item: Hello",
+        ],
+      );
+    }),
   );
 
   piTest(
@@ -2316,9 +2435,9 @@ describe("PiAdapter", () => {
       Effect.gen(function* () {
         const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
         const [original, switched, priorFork] = [
-          `${dir}/z-original.jsonl`,
-          `${dir}/current.jsonl`,
-          `${dir}/fork.jsonl`,
+          piSessionPath(dir, "z-original.jsonl"),
+          piSessionPath(dir, "current.jsonl"),
+          piSessionPath(dir, "fork.jsonl"),
         ];
         const retained = TURN_ONE_ENTRIES;
         const labelled = scenario === "label before the discarded prompt";
@@ -2424,7 +2543,7 @@ describe("PiAdapter", () => {
         const { fake, thread } = yield* openPi();
         const providerThread = thread.currentProviderThread();
         const sessionFile = providerThread.nativeThreadRef!.nativeId!;
-        const forkFile = "/fake/rewound.jsonl";
+        const forkFile = piSessionPath("/fake/rewound.jsonl");
         const mk = (
           ord: number,
           ref: OrchestrationV2ProviderTurn["nativeTurnRef"],
@@ -2469,8 +2588,12 @@ describe("PiAdapter", () => {
         const restored = yield* thread.rollback(turnCheckpoint(target), [
           ...(ordinal === 2 ? [mk(1, piRef("u1"))] : []),
           target,
-          mk(ordinal + 1, handoff === "prompt" ? piRef("away") : null, "/fake/other.jsonl"),
-          mk(ordinal + 2, null, "/fake/clone.jsonl"),
+          mk(
+            ordinal + 1,
+            handoff === "prompt" ? piRef("away") : null,
+            piSessionPath("/fake/other.jsonl"),
+          ),
+          mk(ordinal + 2, null, piSessionPath("/fake/clone.jsonl")),
           mk(ordinal + 3, null),
           ...(returnedPrompt ? [mk(ordinal + 4, piRef("u5"))] : []),
         ]);
@@ -2502,7 +2625,7 @@ describe("PiAdapter", () => {
         initialNativeThreadId: sessionFile,
         setup: (f) => {
           f.queueState({ sessionFile });
-          f.queueState({ sessionFile: "/fake/rolled-back-session.jsonl" });
+          f.queueState({ sessionFile: piSessionPath("/fake/rolled-back-session.jsonl") });
         },
       });
       const restored = yield* harness.session.rollbackThread({
@@ -2516,7 +2639,7 @@ describe("PiAdapter", () => {
       assert.equal(fake.requestsOf("fork")[0]?.entryId, "u2");
       assert.equal(
         restored.providerThread.nativeThreadRef?.nativeId,
-        "/fake/rolled-back-session.jsonl",
+        piSessionPath("/fake/rolled-back-session.jsonl"),
       );
     }),
   );
@@ -3208,7 +3331,7 @@ describe("PiAdapter", () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const dir = yield* fs.makeTempDirectoryScoped();
-      const sessionFile = `${dir}/live.jsonl`;
+      const sessionFile = piSessionPath(dir, "live.jsonl");
       const live = [
         JSON.stringify({ type: "session", version: 3, id: "s", cwd: dir }),
         JSON.stringify(sessionMessage("u1", null, "user", 1)),
@@ -3282,7 +3405,7 @@ describe("PiAdapter", () => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const dir = yield* fs.makeTempDirectoryScoped();
-      const sessionFile = `${dir}/live.jsonl`;
+      const sessionFile = piSessionPath(dir, "live.jsonl");
       // Pi is mid-append: the torn last line must stay out of the copy and the live file.
       const live = [
         JSON.stringify({ type: "session", version: 3, id: "s", cwd: dir }),
@@ -3416,7 +3539,7 @@ describe("PiAdapter", () => {
       assert.equal(usage.providerTurn.status, "running");
       assert.isUndefined(usage.providerTurn.tokenUsage?.autoCompactThreshold);
       assert.equal(yield* thresh(), 200_000 - 16_384);
-      assert.isUndefined(yield* thresh(`${dir}/other.jsonl`));
+      assert.isUndefined(yield* thresh(piSessionPath(dir, "other.jsonl")));
       assert.isTrue(
         fake.allRequests().some((r) => r["message"] === `/${PI_T3_COMPACTION_POINT_COMMAND}`),
       );
@@ -3828,6 +3951,46 @@ describe("PiAdapter", () => {
 });
 
 describe("PiRpc framing", () => {
+  it.effect("fails the pending request when its response is oversized instead of timing out", () =>
+    Effect.gen(function* () {
+      const stdout = yield* Queue.unbounded<Uint8Array>();
+      const requested = yield* Deferred.make<void>();
+      const spawner = ChildProcessSpawner.make(() =>
+        Effect.succeed(
+          makeFakeChildHandle({
+            stdin: Sink.forEach(() => Deferred.succeed(requested, undefined)),
+            stdout: Stream.fromQueue(stdout),
+          }),
+        ),
+      );
+      const connection = yield* makePiRpcConnection({
+        command: "pi",
+        args: ["--mode", "rpc"],
+        cwd: undefined,
+        env: {},
+      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+
+      const listing = yield* connection
+        .request({ type: "get_entries" }, 15_000)
+        .pipe(Effect.exit, Effect.forkScoped);
+      yield* Deferred.await(requested);
+      const push = (text: string) =>
+        Queue.offer(stdout, new TextEncoder().encode(text)).pipe(Effect.asVoid);
+      yield* push(
+        '{"id":"t3-0","type":"response","command":"get_entries","success":true,"data":{"entries":[{"text":"',
+      );
+      const chunk = new TextEncoder().encode("x".repeat(8 * 1024 * 1024));
+      for (let i = 0; i < 32; i++) yield* Queue.offer(stdout, chunk);
+      yield* push('"}]}}\n{"type":"after_oversized"}\n');
+      assert.equal((yield* Queue.take(connection.events))["type"], "after_oversized");
+
+      yield* TestClock.adjust(Duration.millis(15_000));
+      const exit = yield* Fiber.join(listing);
+      assert.isTrue(Exit.isFailure(exit));
+      const error = Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined;
+      assert.notInstanceOf(error, PiRpcTimeoutError);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
   it.effect("reassembles records and warns when dropping oversized records", () => {
     const warnings: Array<ReadonlyArray<unknown>> = [];
     const warned = Deferred.makeUnsafe<void>();

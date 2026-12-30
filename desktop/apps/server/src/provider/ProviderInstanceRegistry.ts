@@ -20,6 +20,7 @@ import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import { ServerConfig } from "../config.ts";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -361,7 +362,21 @@ const buildEntry = Effect.fn("ProviderInstanceRegistry.buildEntry")(function* <R
     };
   }
 
-  const typedConfig = decodeResult.success;
+  const config = decodeResult.success;
+  const privateCli =
+    entry.driver === "opencode"
+      ? Option.getOrUndefined(yield* Effect.serviceOption(ServerConfig))?.localAstraWorkers
+          ?.openCodeBinary
+      : undefined;
+  const typedConfig =
+    privateCli &&
+    typeof config === "object" &&
+    config !== null &&
+    "binaryPath" in config &&
+    config.binaryPath === "opencode" &&
+    !("serverUrl" in config && config.serverUrl)
+      ? { ...config, binaryPath: privateCli }
+      : config;
   const enabled = resolveEntryEnabled(entry, typedConfig);
   if (deferSecrets && enabled && secretReferencesOf(driversById, entry).length > 0) {
     return {

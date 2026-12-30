@@ -272,6 +272,7 @@ it("shows the list on a held second Tab and opens the highlighted thread on rele
 
   await userEvent.keyboard("{Control>}{Tab}{Tab}");
   await expect.element(recentThreads()).toBeVisible();
+  expect(document.querySelector('[role="listbox"] [data-slot="project-monogram"]')).toBeNull();
   // The composer's stash scope registers after the switcher's, so it would run first.
   await userEvent.keyboard("s");
   expect(onStash).not.toHaveBeenCalled();

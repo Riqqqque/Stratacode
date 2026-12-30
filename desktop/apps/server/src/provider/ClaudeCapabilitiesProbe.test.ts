@@ -6,10 +6,13 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 import { assert, it } from "@effect/vitest";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import {
@@ -67,7 +70,7 @@ function makeFakeClaudeCliSource(options: {
     '  const settingsIndex = process.argv.indexOf("--settings");',
     "  const settingsPath = settingsIndex >= 0 ? process.argv[settingsIndex + 1] : undefined;",
     "  const settingsFile = settingsPath && fs.existsSync(settingsPath) ? fs.readFileSync(settingsPath, 'utf8') : undefined;",
-    "  fs.writeFileSync(config.capturePath, JSON.stringify({ argv: process.argv, env: process.env, settingsPath, settingsFile }));",
+    "  fs.writeFileSync(config.capturePath, JSON.stringify({ argv: process.argv, env: process.env, cwd: process.cwd(), settingsPath, settingsFile }));",
     "}",
     "const lines = readline.createInterface({ input: process.stdin });",
     'lines.on("line", (line) => {',
@@ -174,6 +177,35 @@ it.effect("keeps slash commands whose argument hint Claude Code sends as an arra
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.effect("releases the Windows workspace before returning a completed probe", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fs.makeTempDirectoryScoped();
+    const workspace = path.join(root, "workspace");
+    const capturePath = path.join(root, "capture.json");
+    yield* fs.makeDirectory(workspace);
+    const binaryPath = yield* writeFakeClaudeCli(
+      root,
+      "claude-workspace",
+      makeFakeClaudeCliSource({ capturePath }),
+    );
+    yield* probeClaudeCapabilities(
+      yield* decodeClaudeSettings({ binaryPath }),
+      { PATH: hostPath, HOME: root },
+      workspace,
+      false,
+    );
+    // No delay or retry: Windows refuses to rename a process's current working directory.
+    const moved = path.join(root, "moved");
+    yield* fs.rename(workspace, moved);
+    const captured = JSON.parse(yield* fs.readFileString(capturePath)) as { readonly cwd: string };
+    assert.equal(path.basename(captured.cwd), "workspace");
+    assert.equal(yield* fs.realPath(path.dirname(captured.cwd)), yield* fs.realPath(root));
+    assert.isTrue(yield* fs.exists(moved));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.effect("passes only launch --settings API auth to the probe, in a private file", () =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -250,5 +282,37 @@ it.effect("keeps the launch --settings endpoint when Claude Code cannot report i
       getSettingsError: "Unsupported control request subtype: get_settings",
     });
     assert.equal(rejected.settingsBaseUrl, "http://127.0.0.1:1");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("drops a launch that has not started as soon as the probe is interrupted", () =>
+  Effect.gen(function* () {
+    const workspace = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+    const waiting = yield* Deferred.make<void>();
+    let dropped = false;
+    // A spawn whose path check waits on a hung mount.
+    const spawner = ChildProcessSpawner.make(() =>
+      Deferred.succeed(waiting, undefined).pipe(
+        Effect.andThen(Effect.never),
+        Effect.onInterrupt(() =>
+          Effect.sync(() => {
+            dropped = true;
+          }),
+        ),
+        Effect.interruptible,
+      ),
+    );
+    const probe = yield* probeClaudeCapabilities(
+      yield* decodeClaudeSettings({ binaryPath: "/hung/claude" }),
+      { PATH: hostPath, HOME: workspace },
+      workspace,
+    ).pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      Effect.provideService(HostProcess.Platform, "linux"),
+      Effect.forkChild,
+    );
+    yield* Deferred.await(waiting);
+    yield* Fiber.interrupt(probe);
+    assert.isTrue(dropped);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

@@ -310,6 +310,66 @@ it.effect(
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
+it.effect("retries failed startup resets independently without touching a new live run", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const now = DateTime.formatIso(yield* DateTime.now);
+    for (const id of ["blocked", "healthy", "live"]) {
+      yield* insertRow(
+        sql,
+        { id, next: null, enabled: 0, status: id === "live" ? "never" : "running" },
+        now,
+      );
+    }
+    yield* sql`CREATE TRIGGER block_reset BEFORE UPDATE ON scheduled_tasks
+      WHEN OLD.task_id = 'blocked' AND NEW.last_run_status = 'failed'
+      BEGIN SELECT RAISE(ABORT, 'temporarily unavailable'); END`;
+    const started = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+    const layer = makeScheduledTaskServiceLayer({
+      sql,
+      decorateLaunch: (real) => ({
+        ...real,
+        launch: (input) =>
+          Deferred.succeed(started, undefined).pipe(
+            Effect.andThen(Deferred.await(release)),
+            Effect.as(makeStubLaunchResult(ThreadId.make("thread:live"), input)),
+          ),
+      }),
+    });
+    yield* Effect.gen(function* () {
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      const states = sql<{ last_run_status: string; run_count: number }>`
+        SELECT last_run_status, run_count FROM scheduled_tasks ORDER BY task_id`.pipe(
+        Effect.map((rows) => rows.map((row) => [row.last_run_status, row.run_count])),
+      );
+      assert.deepEqual(yield* states, [
+        ["running", 0],
+        ["failed", 1],
+        ["never", 0],
+      ]);
+      const live = yield* service
+        .runNow({ id: ScheduledTaskId.make("live") })
+        .pipe(Effect.forkChild);
+      yield* Deferred.await(started);
+      yield* sql`DROP TRIGGER block_reset`;
+      yield* TestClock.adjust("11 seconds");
+      assert.deepEqual(yield* states, [
+        ["failed", 1],
+        ["failed", 1],
+        ["running", 0],
+      ]);
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(live);
+      assert.deepEqual(yield* states, [
+        ["failed", 1],
+        ["failed", 1],
+        ["succeeded", 1],
+      ]);
+    }).pipe(Effect.provide(layer));
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
 const restartAfterInterruptedRun = (
   accepted: boolean,
   schedule: "once" | "interval" = "once",
@@ -407,6 +467,138 @@ it.effect("a restart does not resend an interval run with an accepted receipt", 
     assert.deepEqual(edited.launches, []);
     assert.equal(edited.row?.next_run_at, saved);
   }),
+);
+
+it.effect("a server stop before a one-time run is dispatched still sends it after restart", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const runAt = "2026-09-09T12:00:00.000Z";
+    yield* insertRow(
+      sql,
+      {
+        id: "once-stopped",
+        next: runAt,
+        enabled: 1,
+        status: "never",
+        scheduleJson: `{"type":"once","runAt":"${runAt}"}`,
+      },
+      runAt,
+    );
+    yield* TestClock.setTime(Date.parse(runAt));
+    const dispatching = yield* Deferred.make<void>();
+    // Closing the layer is what SIGTERM does to the server.
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* Layer.build(
+          makeScheduledTaskServiceLayer({
+            sql,
+            decorateLaunch: (real) => ({
+              ...real,
+              launch: () =>
+                Deferred.succeed(dispatching, undefined).pipe(Effect.andThen(Effect.never)),
+            }),
+          }),
+        );
+        yield* TestClock.adjust("6 seconds");
+        yield* Deferred.await(dispatching);
+      }),
+    );
+
+    const launches = yield* Ref.make<ReadonlyArray<string>>([]);
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* Layer.build(
+          makeScheduledTaskServiceLayer({
+            sql,
+            decorateLaunch: (real) => ({
+              ...real,
+              launch: (input) =>
+                Ref.update(launches, (all) => [...all, input.initialMessage?.text ?? ""]).pipe(
+                  Effect.as(makeStubLaunchResult(ThreadId.make("thread:once-stopped"), input)),
+                ),
+            }),
+          }),
+        );
+        yield* TestClock.adjust("6 seconds");
+      }),
+    );
+    assert.deepEqual(yield* Ref.get(launches), ["Run task"]);
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect("a server stop after a continue task's first launch was accepted keeps its thread", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const runAt = "2026-09-09T12:00:00.000Z";
+    yield* insertRow(
+      sql,
+      { id: "continue-stopped", next: runAt, enabled: 1, status: "never" },
+      runAt,
+    );
+    yield* sql`UPDATE scheduled_tasks SET thread_mode = 'continue' WHERE task_id = 'continue-stopped'`;
+    yield* TestClock.setTime(Date.parse(runAt));
+    const first = ThreadId.make("thread:continue-first");
+    const second = ThreadId.make("thread:continue-second");
+    const accepted = yield* Deferred.make<void>();
+    const launches = yield* Ref.make(0);
+    const sends = yield* Ref.make<ReadonlyArray<ThreadId>>([]);
+    const layer = makeScheduledTaskServiceLayer({
+      sql,
+      decorateLaunch: (real) => ({
+        ...real,
+        // The stop lands after thread.create committed and before the launch returned.
+        launch: (input) =>
+          Ref.updateAndGet(launches, (n) => n + 1).pipe(
+            Effect.andThen((n) =>
+              n > 1
+                ? Effect.succeed(makeStubLaunchResult(second, input))
+                : sql`
+                    INSERT INTO orchestration_command_receipts
+                      (command_id, aggregate_kind, aggregate_id, command_type, accepted_at,
+                        result_sequence, status, error)
+                    VALUES (${input.commandId}, 'thread', ${first}, 'thread.create', ${runAt},
+                      1, 'accepted', NULL)
+                  `.pipe(
+                    Effect.orDie,
+                    Effect.andThen(Deferred.succeed(accepted, undefined)),
+                    Effect.andThen(Effect.never),
+                  ),
+            ),
+          ),
+      }),
+      decorateThreadManagement: (real) => ({
+        ...real,
+        sendToThread: (input) =>
+          Ref.update(sends, (all) => [...all, input.threadId]).pipe(
+            Effect.andThen(real.sendToThread(input)),
+          ),
+      }),
+    });
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        const context = yield* Layer.build(layer);
+        for (const threadId of [first, second]) {
+          yield* seedThread(threadId, ProjectId.make("project:test")).pipe(Effect.provide(context));
+        }
+        yield* TestClock.adjust("6 seconds");
+        yield* Deferred.await(accepted);
+      }),
+    );
+
+    // After the restart, the next slot continues in the accepted thread.
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* Layer.build(layer);
+        yield* TestClock.adjust("1 minute");
+      }),
+    );
+    const [row] = yield* sql<{
+      thread_id: string | null;
+    }>`SELECT thread_id FROM scheduled_tasks WHERE task_id = 'continue-stopped'`;
+    assert.equal(row?.thread_id, first);
+    assert.equal(yield* Ref.get(launches), 1);
+    assert.deepEqual(yield* Ref.get(sends), [first]);
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
 const restartAfterInterruptedFixedTimeRun = (options: {
@@ -1575,6 +1767,62 @@ it.effect("checks a task's destination thread only when the destination changes"
       assert.equal((yield* save(destination)).task.threadId, destination);
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
+it.effect(
+  "a failed previous-occurrence read leaves the same slot due until it can be checked",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const projectId = ProjectId.make("project:test");
+      const threadId = ThreadId.make("thread:lookup-failure");
+      let unavailable = false;
+      let lookups = 0;
+      let sends = 0;
+      const layer = makeScheduledTaskServiceLayer({
+        sql,
+        decorateThreadManagement: (real) => ({
+          ...real,
+          getThreadRecords: (id, fields, filter) => {
+            if (unavailable && filter?.runStatuses?.includes("queued")) {
+              lookups++;
+              return Effect.fail(new Orchestrator.OrchestratorProjectionError({ threadId: id }));
+            }
+            return real.getThreadRecords(id, fields, filter);
+          },
+          sendToThread: (input) => {
+            sends++;
+            return real.sendToThread(input);
+          },
+        }),
+      });
+      yield* Effect.gen(function* () {
+        yield* seedThread(threadId, projectId);
+        const service = yield* ScheduledTaskService.ScheduledTaskService;
+        const { task } = yield* service.upsert({
+          id: ScheduledTaskId.make("task:lookup-failure"),
+          title: "Check work",
+          prompt: "Check work",
+          enabled: true,
+          schedule: { type: "interval", everyMs: 60000 },
+          projectId,
+          threadId,
+          workspaceStrategy: { type: "root" },
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+        });
+        unavailable = true;
+        yield* TestClock.adjust("66 seconds");
+        assert.isAbove(lookups, 0);
+        assert.equal(sends, 0);
+        assert.equal((yield* service.list()).tasks[0]?.nextRunAt, task.nextRunAt);
+        unavailable = false;
+        yield* TestClock.adjust("11 seconds");
+        assert.equal(sends, 1);
+        assert.notEqual((yield* service.list()).tasks[0]?.nextRunAt, task.nextRunAt);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
 it.effect("a task paused while the scheduler checks for a queued run does not start", () =>
