@@ -4,7 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 
-// Use the server's indexed pending-work predicates (KeepAwake.hasProviderWork).
+// Use the server's pending-work predicates (KeepAwake.hasProviderWork).
 // Also defer for schedules, workflows and unawaited background work. One snapshot
 // covers all local clients including the phone, without reading chat text into JS.
 export function databaseIsIdle(db: DatabaseSync): boolean {
@@ -14,6 +14,9 @@ export function databaseIsIdle(db: DatabaseSync): boolean {
       EXISTS (
         SELECT 1 FROM orchestration_v2_projection_runs
         WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+          -- A held message waits for the user to release it and survives a restart.
+          AND NOT (status = 'queued' AND (CASE WHEN json_valid(payload_json)
+               THEN json_extract(payload_json, '$.queueHeld') END) IS 1)
       )
       OR EXISTS (
         SELECT 1 FROM orchestration_v2_projection_provider_threads AS provider_thread

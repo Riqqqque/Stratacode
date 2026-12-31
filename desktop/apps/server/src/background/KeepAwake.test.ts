@@ -243,6 +243,24 @@ it.effect("only preparing, starting, and running runs keep the machine awake", (
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
 
+it.effect("a message held in the queue does not count as provider work", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const insertRun = (id: string, ordinal: number, payload: string) =>
+      sql`
+        INSERT INTO orchestration_v2_projection_runs (
+          run_id, thread_id, ordinal, provider, status, requested_at, payload_json
+        ) VALUES (
+          ${id}, 'thread-1', ${ordinal}, 'codex', 'queued', '2026-09-01T00:00:00.000Z', ${payload}
+        )
+      `;
+    yield* insertRun("held", 1, '{"queueHeld":true}');
+    expect(yield* KeepAwake.hasProviderWork).toBe(false);
+    yield* insertRun("pending", 2, "{}");
+    expect(yield* KeepAwake.hasProviderWork).toBe(true);
+  }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
 it.effect("a large unrelated event between work changes does not overflow the work stream", () =>
   Effect.gen(function* () {
     const store = yield* OrchestrationEventStore.OrchestrationEventStore;

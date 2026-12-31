@@ -1,4 +1,8 @@
-import { handOffWindowsLaunch, resumeWindowsUpdate } from "../updates/WindowsLaunch.ts";
+import {
+  handOffWindowsLaunch,
+  reopenWithUserEnvironment,
+  resumeWindowsUpdate,
+} from "../updates/WindowsLaunch.ts";
 import { createClerkBridge } from "@clerk/electron";
 import * as NodeURL from "node:url";
 import { storage } from "@clerk/electron/storage";
@@ -139,6 +143,14 @@ export const make = Effect.gen(function* () {
     (environment.platform === "linux" ? env.APPIMAGE?.trim() : undefined) ||
     (yield* HostProcess.ExecutablePath);
   const { baseName, stageLabel } = environment.branding;
+  if (
+    environment.platform === "win32" &&
+    environment.isPackaged &&
+    reopenWithUserEnvironment(execPath, env)
+  ) {
+    yield* electronApp.exit(0);
+    return yield* Effect.interrupt;
+  }
   // Clerk skips the profile lock on macOS. Interrupt before runtime construction because quit is asynchronous.
   if (!(yield* electronApp.requestSingleInstanceLock({ stageLabel, execPath }))) {
     yield* electronApp.quit;

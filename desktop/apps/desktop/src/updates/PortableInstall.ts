@@ -224,7 +224,18 @@ function Open-Stratacode {
   try {
     Assert-Layout $live
     $app = [IO.Path]::Combine($live, 'Stratacode.exe')
-    (New-Object -ComObject Shell.Application).ShellExecute($app, '', $live, 'open', 1)
+    # A process started from here inherits this helper's minimal environment, which has
+    # no APPDATA or usable PATHEXT. Ask the running desktop to open the app instead.
+    foreach ($name in @([Environment]::GetEnvironmentVariables().Keys)) {
+      if ($name -like 'SC_*') { [Environment]::SetEnvironmentVariable($name, $null) }
+    }
+    try {
+      $handle = 0
+      $desktop = (New-Object -ComObject Shell.Application).Windows().FindWindowSW([ref]0, [ref]$null, 8, [ref]$handle, 1)
+      $desktop.Document.Application.ShellExecute($app, '', $live, 'open', 1)
+    } catch {
+      Start-Process -FilePath ([IO.Path]::Combine($env:SystemRoot, 'explorer.exe')) -ArgumentList ('"' + $app + '"')
+    }
   } catch {
     [IO.File]::AppendAllText($log, 'Reopen Stratacode manually.' + [Environment]::NewLine)
   }

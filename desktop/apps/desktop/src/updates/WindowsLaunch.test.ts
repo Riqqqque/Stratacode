@@ -5,6 +5,7 @@ import { afterEach, assert, beforeEach, it, vi } from "@effect/vitest";
 import {
   clearWindowsUpdateFailure,
   handOffWindowsLaunch,
+  reopenWithUserEnvironment,
   resumeWindowsUpdate,
   windowsUpdateFailed,
 } from "./WindowsLaunch.ts";
@@ -105,4 +106,20 @@ it("remembers a failed swap for that version until the next attempt", () => {
   clearWindowsUpdateFailure(exe);
   assert.isFalse(windowsUpdateFailed(exe, "1.2.4"));
   assert.isTrue(fs.existsSync(at("Stratacode")));
+});
+
+it("reopens through Explorer once when an older helper passed on its environment", () => {
+  fs.writeFileSync(path.join(parent, "explorer.exe"), "");
+  const names = ["SC_STAGE", "SC_LIVE", "SC_SCRIPT", "SC_OWNER", "SC_ACTION", "SC_VERSION"];
+  const env = Object.fromEntries([...names, "SC_PROOF"].map((name) => [name, "x"]));
+  const start = vi.fn();
+  assert.isTrue(reopenWithUserEnvironment(exe, { SYSTEMROOT: parent, TEMP: "t", ...env }, start));
+  assert.deepEqual(start.mock.calls, [
+    [path.join(parent, "explorer.exe"), { SYSTEMROOT: parent, TEMP: "t" }],
+  ]);
+  // The environment it passes on must never trigger another reopen.
+  assert.isFalse(reopenWithUserEnvironment(exe, start.mock.calls[0]![1], start));
+  assert.isFalse(reopenWithUserEnvironment(exe, { SYSTEMROOT: parent, SC_STAGE: "x" }, start));
+  assert.isFalse(reopenWithUserEnvironment(exe, { SYSTEMROOT: exe, ...env }, start));
+  assert.equal(start.mock.calls.length, 1);
 });

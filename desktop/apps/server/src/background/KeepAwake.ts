@@ -232,6 +232,9 @@ export const hasProviderWork = Effect.gen(function* () {
       EXISTS (
         SELECT 1 FROM orchestration_v2_projection_runs
         WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting')
+          -- A held message runs only after the user releases it, which can be days later.
+          AND NOT (status = 'queued' AND (CASE WHEN json_valid(payload_json)
+               THEN json_extract(payload_json, '$.queueHeld') END) IS 1)
       )
       OR ${pendingBackgroundWork(sql)}
     ) AS active

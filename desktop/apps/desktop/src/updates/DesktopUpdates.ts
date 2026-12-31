@@ -51,6 +51,7 @@ import {
 } from "./releaseNotes.ts";
 import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
+import { pruneWindowsBackups } from "./WindowsBackups.ts";
 import { clearWindowsUpdateFailure, windowsUpdateFailed } from "./WindowsLaunch.ts";
 import { canRestartWindows } from "./WindowsRestart.ts";
 import { checkWindowsRelease } from "./windowsRelease.ts";
@@ -73,6 +74,7 @@ import {
 const CHANNEL_CHANGE_RETRY_DELAY = Duration.seconds(1);
 const CHANNEL_CHANGE_RETRIES = 30;
 const AUTO_UPDATE_STARTUP_DELAY = "15 seconds";
+const WINDOWS_BACKUP_CLEANUP_DELAY = "2 minutes";
 const AUTO_UPDATE_POLL_INTERVAL = "1 hour";
 const AUTO_UPDATE_RETRY_DELAY = "2 minutes";
 const DOWNLOAD_RETRY_DELAY_MS = 24 * 60 * 60_000;
@@ -1771,7 +1773,19 @@ export const make = Effect.gen(function* () {
         return;
       }
       yield* Ref.set(updaterConfiguredRef, true);
-      if (windowsRelease) return yield* startUpdatePollers;
+      if (windowsRelease) {
+        // A version that has run this long no longer needs more than one earlier copy.
+        const executable = yield* HostProcess.ExecutablePath;
+        yield* Effect.sleep(WINDOWS_BACKUP_CLEANUP_DELAY).pipe(
+          Effect.andThen(Effect.promise(() => pruneWindowsBackups(executable))),
+          Effect.tap((removed) =>
+            removed > 0 ? logUpdaterInfo("removed old update backups", { removed }) : Effect.void,
+          ),
+          Effect.catchCause(() => logUpdaterWarning("could not check old update backups")),
+          Effect.forkScoped,
+        );
+        return yield* startUpdatePollers;
+      }
 
       yield* electronUpdater.setAutoDownload(false);
       yield* electronUpdater.setAutoInstallOnAppQuit(false);

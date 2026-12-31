@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { resumePortableInstall } from "./PortableInstall.ts";
@@ -5,7 +6,7 @@ import { resumePortableInstall } from "./PortableInstall.ts";
 const stageName = /^\.stratacode-update-[a-zA-Z0-9]{6}$/;
 const release = /^\d+\.\d+\.\d+$/;
 
-function updateStages(executable: string): string[] {
+export function updateStages(executable: string): string[] {
   const parent = path.dirname(path.dirname(executable));
   try {
     return fs
@@ -28,7 +29,7 @@ function newer(version: string, current: string): boolean {
 
 // The helper keeps the marker open without sharing writes. Windows releases it when
 // the process ends for any reason, unlike a process ID that another app can reuse.
-function helperIsAlive(ready: string): boolean {
+export function helperIsAlive(ready: string): boolean {
   try {
     fs.closeSync(fs.openSync(ready, "r+"));
     return false;
@@ -91,6 +92,30 @@ export function handOffWindowsLaunch(
     }
   }
   return false;
+}
+
+/**
+ * Update helpers before 0.5.15 reopened the app with their own minimal environment, so
+ * terminals and provider CLIs lost APPDATA, PATHEXT and more. Explorer still has the
+ * user's environment. Call before taking the single-instance lock.
+ */
+export function reopenWithUserEnvironment(
+  executable: string,
+  env: Readonly<Record<string, string | undefined>>,
+  start: (command: string, env: Record<string, string | undefined>) => void = (command, clean) => {
+    const child = spawn(command, [executable], { detached: true, stdio: "ignore", env: clean });
+    child.on("error", () => {});
+    child.unref();
+  },
+): boolean {
+  const helper = (name: string) => /^SC_(STAGE|LIVE|SCRIPT|OWNER|ACTION|VERSION)$/i.test(name);
+  const root = env.SystemRoot ?? env.SYSTEMROOT;
+  if (!root || Object.keys(env).filter(helper).length < 6) return false;
+  const explorer = path.join(root, "explorer.exe");
+  if (!fs.existsSync(explorer)) return false;
+  // Without the helper's variables the next start cannot repeat this.
+  start(explorer, Object.fromEntries(Object.entries(env).filter(([name]) => !/^SC_/i.test(name))));
+  return true;
 }
 
 /**
