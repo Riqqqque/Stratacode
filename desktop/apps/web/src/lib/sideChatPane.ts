@@ -1,3 +1,4 @@
+import type { RunnableCommand } from "../components/chat/runnableCommand";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   resolveSideThreadOpenTarget,
@@ -33,7 +34,7 @@ export interface SideChatParentPanel {
   /** The thread whose panel shows the embedded one. */
   readonly hostRef: ScopedThreadRef;
   readonly openToolDiff: (target: ToolCallDiffTarget) => void;
-  readonly runShellCommand: (command: string) => void;
+  readonly runShellCommand: (command: RunnableCommand) => void;
 }
 
 /**

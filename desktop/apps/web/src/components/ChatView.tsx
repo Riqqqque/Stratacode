@@ -1,3 +1,4 @@
+import type { RunnableCommand } from "./chat/runnableCommand";
 import {
   composerRequiresModifier,
   composerShortcutEmpty,
@@ -3502,7 +3503,7 @@ export default function ChatView(props: ChatViewProps) {
   const runsOutsideHostCheckout =
     embedded && (activeThread?.worktreePath ?? null) !== panelHostWorktreePath;
   // A maximized panel covers the terminal drawer the command runs in.
-  const runSideChatShellCommandStable = useStableCallback((command: string) => {
+  const runSideChatShellCommandStable = useStableCallback((command: RunnableCommand) => {
     if (activeThreadRef) useRightPanelStore.getState().setMaximized(activeThreadRef, false);
     runShellCommandStable(command);
   });
@@ -4035,7 +4036,8 @@ export default function ChatView(props: ChatViewProps) {
   }
 
   const currentAgentModel =
-    (isServerThread ? reportedModelSelection : pendingHandoffSelection) ?? activeThread.modelSelection;
+    (isServerThread ? reportedModelSelection : pendingHandoffSelection) ??
+    activeThread.modelSelection;
   const rightPanelContent = activeThreadRef ? (
     <RightPanelSurfaceContent
       mainAgent={{
@@ -4062,11 +4064,12 @@ export default function ChatView(props: ChatViewProps) {
         subagent: parentSubagentThreadRef !== null || isProviderSubagent,
         onOpen: toggleRightPanelStable,
         onParent: parentSubagentThreadRef ? parentThreadLink?.open : undefined,
-        onStop: canInterruptRunningThread && !isProviderSubagent
-          ? () => {
-              if (composerRef.current?.requestStop() !== true) void onInterruptStable();
-            }
-          : undefined,
+        onStop:
+          canInterruptRunningThread && !isProviderSubagent
+            ? () => {
+                if (composerRef.current?.requestStop() !== true) void onInterruptStable();
+              }
+            : undefined,
       }}
       surface={renderedRightPanelSurface}
       activeSurfaceId={activeRightPanelSurface?.id ?? null}

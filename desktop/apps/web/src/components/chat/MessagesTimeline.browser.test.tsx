@@ -2127,6 +2127,8 @@ describe("MessagesTimeline thread find", () => {
         <MessagesTimeline
           {...baseProps()}
           routeThreadKey="environment-local:thread-auto-top"
+          // Scrolling up let go of the end.
+          liveFollowEnabled={false}
           timelineEntries={replies}
           historyControls={{
             hasMoreHistory: true,

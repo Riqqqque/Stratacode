@@ -837,8 +837,12 @@ export const layer: Layer.Layer<
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const fileSystem = yield* FileSystem.FileSystem;
     // A stalled read (an unresponsive mount) must not hold the run's event stream.
-    const readMediaSizes = (markdown: string, workspaceRoot: string) =>
-      readMessageMediaSizes(markdown, workspaceRoot).pipe(
+    const serverConfig = yield* Effect.serviceOption(ServerConfig);
+    const readMediaSizes = (markdown: string, workspaceRoot: string, threadId: ThreadId) =>
+      readMessageMediaSizes(markdown, workspaceRoot, threadId).pipe(
+        Option.isSome(serverConfig)
+          ? Effect.provideService(ServerConfig, serverConfig.value)
+          : (effect) => effect,
         Effect.provideService(Path.Path, path),
         Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
         Effect.provideService(FileSystem.FileSystem, fileSystem),
@@ -2009,7 +2013,11 @@ export const layer: Layer.Layer<
             !event.message.streaming &&
             event.message.mediaSizes === undefined
           ) {
-            const mediaSizes = yield* readMediaSizes(event.message.text, input.checkpointScope.cwd);
+            const mediaSizes = yield* readMediaSizes(
+              event.message.text,
+              input.checkpointScope.cwd,
+              input.run.threadId,
+            );
             return mediaSizes === undefined
               ? event
               : { ...event, message: { ...event.message, mediaSizes } };
@@ -2023,6 +2031,7 @@ export const layer: Layer.Layer<
             const mediaSizes = yield* readMediaSizes(
               event.turnItem.text,
               input.checkpointScope.cwd,
+              input.run.threadId,
             );
             return mediaSizes === undefined
               ? event

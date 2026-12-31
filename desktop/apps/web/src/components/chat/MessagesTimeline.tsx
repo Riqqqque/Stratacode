@@ -1,3 +1,4 @@
+import type { RunnableCommand } from "./runnableCommand";
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
 import { readAloudController } from "../../speech/readAloud";
 import { setReadAloudRevealer } from "../../speech/readAloudHighlight";
@@ -164,6 +165,7 @@ import {
   lastUserMessageRowIndex,
   resolveTimelineOpeningTarget,
   holdTimelineRowTarget,
+  measuredEndOffset,
   startTimelinePositionRestore,
   type TimelineRowTarget,
 } from "./useTimelinePositionRestore";
@@ -351,7 +353,7 @@ interface MessagesTimelineProps {
   onRevertToTurnCount: (targetTurnCount: number, messageId: MessageId) => void;
   onUseArtifactTemplate?: (template: CodexArtifactTemplate) => void;
   onSendAppMessage?: (text: string) => Promise<void>;
-  onRunShellCommand?: (command: string) => void;
+  onRunShellCommand?: (command: RunnableCommand) => void;
   isRevertingCheckpoint: boolean;
   onImageExpand: (preview: ExpandedImagePreview) => void;
   onFileOpen?: (attachment: ChatFileAttachment) => void;
@@ -1219,7 +1221,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
       viewportSize: scrollNode.clientHeight,
       contentSize: scrollNode.scrollHeight,
       timestampMs: performance.now(),
-      suppressed: historyAutoLoadSuppressed,
+      // Following the end, only the list itself can have moved the view up here.
+      suppressed:
+        historyAutoLoadSuppressed ||
+        (liveFollowEnabled &&
+          measuredEndOffset(scrollNode) - scrollNode.scrollTop > scrollNode.clientHeight),
     };
     const gaps: ThreadHistoryAutoLoadGap[] = [];
     if (gapSeamsByRow.size > 0 && historyControls?.onLoadGap) {

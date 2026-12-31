@@ -855,6 +855,60 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
       }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect("keeps showing an image the agent replaced or deleted after the message", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-media-kept-" });
+      const filePath = path.join(root, "shot.png");
+      yield* fs.writeFile(filePath, screenshotPng);
+      const resource = {
+        _tag: "media-file" as const,
+        threadId: ThreadId.make("thread-kept"),
+        path: filePath,
+      };
+      const read = (relativeUrl: string) =>
+        Effect.gen(function* () {
+          const [token = "", name = ""] = relativeUrl
+            .slice(`${ASSET_ROUTE_PREFIX}/`.length)
+            .split("/");
+          const asset = yield* resolveAsset(token, name);
+          if (asset?.kind !== "file") return null;
+          return new Uint8Array(yield* fs.readFile(asset.path));
+        }).pipe(Effect.scoped);
+
+      const config = yield* ServerConfig.ServerConfig;
+      const issued = yield* issueAssetUrl({ resource });
+      // The copy is written after the URL is issued.
+      yield* Effect.promise(async () => {
+        const { readdir } = await import("node:fs/promises");
+        const directory = path.join(config.stateDir, "message-images");
+        for (let attempt = 0; attempt < 200; attempt++) {
+          const names = await readdir(directory).catch(() => []);
+          if (names.some((name) => name.endsWith(".png"))) return;
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        throw new Error("The image was not kept.");
+      });
+      yield* fs.remove(filePath);
+
+      expect(yield* read(issued.relativeUrl)).toEqual(screenshotPng);
+      const later = yield* issueAssetUrl({ resource });
+      expect(later.imageDimensions).toEqual({ width: 390, height: 844 });
+      expect(yield* read(later.relativeUrl)).toEqual(screenshotPng);
+
+      // Only the thread that showed the image can read its copy.
+      const other = yield* issueAssetUrl({
+        resource: { ...resource, threadId: ThreadId.make("thread-other") },
+      }).pipe(Effect.flip);
+      expect(other._tag).toBe("AssetWorkspaceAssetNotFoundError");
+      const download = yield* issueAssetUrl({
+        resource: { ...resource, disposition: "attachment" },
+      }).pipe(Effect.flip);
+      expect(download._tag).toBe("AssetWorkspaceAssetNotFoundError");
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("versions media by file changes rather than by re-signing", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

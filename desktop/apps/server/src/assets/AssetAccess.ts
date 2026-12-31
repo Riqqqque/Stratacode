@@ -57,6 +57,7 @@ import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { toHostDrivePath } from "../workspace/hostDrivePath.ts";
+import { findKeptImage, keepImage, keptImageName } from "./KeptImages.ts";
 import * as NativeAppIconResolver from "./NativeAppIconResolver.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
 import { extractIcnsPng } from "./icns.ts";
@@ -153,6 +154,14 @@ const AssetClaimsSchema = Schema.Union([
     download: Schema.optionalKey(Schema.Boolean),
     device: Schema.String,
     inode: Schema.String,
+    /** The thread's own copy, served once the file is gone or replaced. */
+    kept: Schema.optionalKey(Schema.String),
+    expiresAt: Schema.Number,
+  }),
+  Schema.Struct({
+    version: Schema.Literal(1),
+    kind: Schema.Literal("kept-image"),
+    kept: Schema.String,
     expiresAt: Schema.Number,
   }),
   Schema.Struct({
@@ -623,6 +632,49 @@ const finalizeWorkspaceFileAsset = Effect.fn("AssetAccess.finalizeWorkspaceFileA
   },
 );
 
+/** Keeps a copy of the image a thread shows, and issues that copy once the file is gone. */
+const finalizeShownMediaFile = Effect.fn("AssetAccess.finalizeShownMediaFile")(function* (input: {
+  readonly requestedPath: string;
+  readonly workspaceRoot: string | undefined;
+  readonly resource: Extract<AssetResource, { readonly _tag: "media-file" }>;
+  readonly expiresAt: number;
+}) {
+  const path = yield* Path.Path;
+  const { threadId, disposition } = input.resource;
+  const kept =
+    disposition === "attachment" ? null : yield* keptImageName(threadId, input.requestedPath);
+  const finalize = finalizeAbsoluteMediaFileAsset(input);
+  if (kept === null) return yield* finalize;
+  return yield* finalize.pipe(
+    Effect.tap(({ claims }) =>
+      keepImage({
+        threadId,
+        requestedPath: input.requestedPath,
+        canonicalFile: claims.filePath,
+      }).pipe(Effect.forkDetach),
+    ),
+    // The file can disappear between this answer and the browser's request.
+    Effect.map((finalized) => ({ ...finalized, claims: { ...finalized.claims, kept } })),
+    Effect.catchTag("AssetWorkspaceAssetNotFoundError", (error) =>
+      Effect.gen(function* () {
+        const copy = yield* findKeptImage(kept);
+        if (copy === null) return yield* error;
+        return {
+          claims: {
+            version: 1 as const,
+            kind: "kept-image" as const,
+            kept,
+            expiresAt: input.expiresAt,
+          },
+          fileName: path.basename(input.requestedPath),
+          fileRevision: `kept:${kept}`,
+          imageDimensions: yield* readImageDimensionsFromHeader(copy),
+        };
+      }),
+    ),
+  );
+});
+
 export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (input: {
   readonly resource: AssetResource;
   readonly workspaceRoot?: string;
@@ -660,7 +712,7 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
           );
         requestedPath = path.resolve(workspaceRoot, requestedPath);
       }
-      const finalized = yield* finalizeAbsoluteMediaFileAsset({
+      const finalized = yield* finalizeShownMediaFile({
         requestedPath,
         workspaceRoot: input.workspaceRoot,
         resource: input.resource,
@@ -1007,6 +1059,16 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
   };
 });
 
+const resolveKeptImage = Effect.fnUntraced(function* (kept: string | undefined, filePath: string) {
+  if (kept === undefined) return null;
+  const path = yield* Path.Path;
+  const mimeType = hostPreviewMimeTypeFromExtension(path.extname(filePath));
+  const copy = mimeType === null ? null : yield* findKeptImage(kept);
+  return copy === null || mimeType === null
+    ? null
+    : ({ kind: "file", path: copy, mimeType } satisfies ResolvedAsset);
+});
+
 export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
   token: string,
   relativePath: string,
@@ -1130,6 +1192,7 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
   const decodedPath = decodeRelativePath(relativePath);
   if (decodedPath === null) return null;
   const path = yield* Path.Path;
+  if (claims.kind === "kept-image") return yield* resolveKeptImage(claims.kept, claims.kept);
   if (claims.kind === "media-file-exact") {
     if (decodedPath !== path.basename(claims.filePath)) return null;
     const canonicalFile = yield* resolveCanonicalFile(claims.filePath).pipe(
@@ -1141,7 +1204,8 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
       ),
       Effect.orElseSucceed(() => null),
     );
-    if (canonicalFile !== claims.filePath) return null;
+    if (canonicalFile !== claims.filePath)
+      return yield* resolveKeptImage(claims.kept, claims.filePath);
     const mimeType = claims.download
       ? "application/octet-stream"
       : hostPreviewMimeTypeFromExtension(path.extname(canonicalFile));
@@ -1152,15 +1216,14 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
       ),
       Effect.orElseSucceed(() => null),
     );
-    return file
-      ? ({
-          kind: "file",
-          path: canonicalFile,
-          mimeType,
-          file,
-          ...(claims.download ? { download: true, fileName: path.basename(canonicalFile) } : {}),
-        } satisfies ResolvedAsset)
-      : null;
+    if (!file) return yield* resolveKeptImage(claims.kept, claims.filePath);
+    return {
+      kind: "file",
+      path: canonicalFile,
+      mimeType,
+      file,
+      ...(claims.download ? { download: true, fileName: path.basename(canonicalFile) } : {}),
+    } satisfies ResolvedAsset;
   }
   if (claims.kind === "workspace-file-exact") {
     if (decodedPath !== path.basename(claims.relativePath)) return null;

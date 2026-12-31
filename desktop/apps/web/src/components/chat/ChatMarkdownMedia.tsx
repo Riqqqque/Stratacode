@@ -12,6 +12,8 @@ import {
   createContext,
   memo,
   use,
+  useEffect,
+  useEffectEvent,
   useState,
   type ComponentProps,
   type CSSProperties,
@@ -223,6 +225,9 @@ const CHAT_MARKDOWN_IMAGE_FRAME_CLASS_NAME = cn(
   CHAT_MARKDOWN_MEDIA_FRAME_CLASS_NAME,
 );
 
+// An agent can link a screenshot it is still writing, or replace it while the message loads.
+const IMAGE_RETRY_DELAYS_MS = [1_000, 4_000, 15_000];
+
 /**
  * Callers key this on the file's identity, not its URL: a re-signed URL for
  * the same file keeps the decoded image on screen while the new bytes arrive,
@@ -245,14 +250,30 @@ export function ChatMarkdownImage(props: {
   readonly actionsSource: MediaActionSource;
   readonly originalUrl?: string | undefined;
   readonly onImageExpand?: ((preview: ExpandedImagePreview) => void) | undefined;
+  /** Asks for the file again after it failed to load. */
+  readonly onRetry?: (() => Promise<unknown>) | undefined;
 }) {
   const gt = useGT();
   const m = useMessages();
+  const [attempts, setAttempts] = useState(0);
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const src = props.src ?? loadedSrc;
   const failed = props.sourceFailed === true || (src !== null && failedSrc === src);
   const settled = src !== null && !failed && (!props.standalone || loadedSrc !== null);
+  const retry = useEffectEvent(() => {
+    setAttempts((count) => count + 1);
+    setFailedSrc(null);
+    void props.onRetry?.().catch(() => undefined);
+  });
+  const retryDelay =
+    failed && props.onRetry !== undefined ? IMAGE_RETRY_DELAYS_MS[attempts] : undefined;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- retries a failed image on a timer that ends with the failure
+  useEffect(() => {
+    if (retryDelay === undefined) return;
+    const timer = setTimeout(retry, retryDelay);
+    return () => clearTimeout(timer);
+  }, [retryDelay]);
   // Cached images are complete before `onLoad` can fire.
   const markLoadedIfComplete = (image: HTMLImageElement | null) => {
     if (!image) return;
@@ -269,6 +290,7 @@ export function ChatMarkdownImage(props: {
     onLoad: () => {
       setLoadedSrc(loadingSrc);
       setFailedSrc(null);
+      setAttempts(0);
     },
     onError: () => {
       setFailedSrc(loadingSrc);
@@ -569,6 +591,7 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
       actionsSource={actionsSource}
       originalUrl={props.originalUrl}
       onImageExpand={props.onImageExpand}
+      onRetry={missingFileAccess || fallbackSrc !== undefined ? undefined : refreshAssetUrl}
     />
   );
 });

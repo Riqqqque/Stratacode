@@ -94,6 +94,67 @@ export function usageReports(provider: ServerProvider): UsageReport[] {
   return reports;
 }
 
+// Running sessions repeat the limits they last saw, so several chats report different periods of
+// one window in turn. Codex rounds reset times, hence the tolerance.
+const SAME_PERIOD_MS = 2 * 60_000;
+const RETIRED_PERIOD_MS = 30 * 60_000;
+interface RetiredPeriod {
+  readonly resetsAt: number;
+  readonly usedPercent: number;
+  readonly at: number;
+}
+// What a window showed before it was reset; a lagging session keeps reporting it.
+const retiredPeriods = new WeakMap<ServerProviderUsageWindow, RetiredPeriod>();
+
+const resetTime = (window: ServerProviderUsageWindow) => {
+  const time = window.resetsAt === undefined ? Number.NaN : Date.parse(window.resetsAt);
+  return Number.isFinite(time) ? time : undefined;
+};
+
+function trackRetiredPeriod(
+  previous: ServerProviderUsageWindow | undefined,
+  next: ServerProviderUsageWindow,
+  checkedAt: string,
+) {
+  if (previous === undefined || previous === next) return;
+  const resetsAt = resetTime(previous);
+  const retired =
+    next.usedPercent < previous.usedPercent && resetsAt !== undefined
+      ? { resetsAt, usedPercent: previous.usedPercent, at: Date.parse(checkedAt) }
+      : retiredPeriods.get(previous);
+  if (retired) retiredPeriods.set(next, retired);
+}
+
+/** Whether a live update describes an earlier state of the window than the published one. */
+function isOutdatedReport(
+  existing: ServerProviderUsageWindow,
+  report: ServerProviderUsageWindow,
+  checkedAt: string,
+): boolean {
+  if (existing.kind === "other" || existing.kind !== report.kind) return false;
+  if (
+    existing.windowDurationMins !== undefined &&
+    report.windowDurationMins !== undefined &&
+    existing.windowDurationMins !== report.windowDurationMins
+  )
+    return false;
+  const reported = resetTime(report);
+  if (reported === undefined) return false;
+  const retired = retiredPeriods.get(existing);
+  if (
+    retired &&
+    Date.parse(checkedAt) - retired.at < RETIRED_PERIOD_MS &&
+    reported <= retired.resetsAt + SAME_PERIOD_MS &&
+    report.usedPercent >= retired.usedPercent
+  )
+    return true;
+  const current = resetTime(existing);
+  if (current === undefined) return false;
+  if (reported < current - SAME_PERIOD_MS) return true;
+  // Usage only grows within a period. A refill that keeps the reset time comes from a full read.
+  return reported <= current + SAME_PERIOD_MS && report.usedPercent < existing.usedPercent;
+}
+
 export function applyUsageLimitsUpdate(input: {
   readonly previous: ServerProviderUsageLimits | undefined;
   readonly update: ProviderUsageLimitsUpdate;
@@ -108,6 +169,7 @@ export function applyUsageLimitsUpdate(input: {
   let changed = false;
   for (const window of update.windows) {
     const existing = merged.get(window.id);
+    if (existing !== undefined && isOutdatedReport(existing, window, input.checkedAt)) continue;
     const next: ServerProviderUsageWindow = {
       ...window,
       usedPercent: clampPercent(window.usedPercent),
@@ -120,6 +182,7 @@ export function applyUsageLimitsUpdate(input: {
     };
     if (existing === undefined || !usageWindowEquals(existing, next)) {
       updateTimes.set(next, input.checkedAt);
+      trackRetiredPeriod(existing, next, input.checkedAt);
       merged.set(window.id, next);
       changed = true;
     }
@@ -174,6 +237,13 @@ export function resolveUsageLimitsAfterProbe(input: {
     );
   }
   if (!published) return probed;
+  for (const window of probed?.windows ?? []) {
+    trackRetiredPeriod(
+      published.windows.find(({ id }) => id === window.id),
+      window,
+      probed!.checkedAt,
+    );
+  }
   const previous = probes.get(published.windows);
   if (
     published.unavailable &&

@@ -55,7 +55,10 @@ import {
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import { previewEnvironment } from "../../state/preview";
 import { readEnvironmentScope } from "../../state/session";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { commandTerminalInput, type RunnableCommand } from "./runnableCommand";
 import type { ChatShortcutCommands } from "./useChatShortcuts";
 const SCRIPT_TERMINAL_COLS = 120;
 const SCRIPT_TERMINAL_ROWS = 30;
@@ -325,7 +328,11 @@ export function useChatTerminalActions(input: ChatTerminalActionsInput) {
   };
   const runProjectScriptStable = useStableCallback(runProjectScript);
 
-  const runShellCommand = (command: string) => {
+  const runShellCommand = (runnable: RunnableCommand) => {
+    const windows =
+      appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId))?.environment.platform
+        .os === "windows";
+    const command = commandTerminalInput(runnable, windows, `${Date.now()}`);
     void runProjectScript(
       {
         id: "chat-code-block",

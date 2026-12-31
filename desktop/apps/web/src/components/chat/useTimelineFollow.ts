@@ -35,6 +35,7 @@ import {
   type TimelineViewport,
 } from "./timelineViewport";
 import { resolveTimelineIsAtEnd, type MessagesTimelineRow } from "./MessagesTimeline.logic";
+import { observeResize } from "~/lib/observeResize";
 import { measuredEndOffset, settleListScroll } from "./useTimelinePositionRestore";
 import {
   releaseChatTimelineAnchor,
@@ -200,6 +201,39 @@ async function scrollToTimelineBoundary(
   }
 }
 
+// A gesture moves the view before follow hears that it left the end.
+const GESTURE_SETTLE_MS = 1_000;
+
+/**
+ * An update that replaces rows while the list still measures them can send it to its top, a
+ * screen or more from the end it follows. Both events here run before the browser paints, so
+ * the reader never sees the detour. Returns the stop.
+ */
+function guardFollowedEnd(viewport: TimelineViewport, pinEnd: () => void): () => void {
+  const { scrollNode } = viewport;
+  let lastGestureAt = Number.NEGATIVE_INFINITY;
+  const unsubscribe = viewport.subscribe((navigation) => {
+    if (navigation.source !== "command") lastGestureAt = performance.now();
+  });
+  const check = () => {
+    if (
+      viewport.isScrollHeld() ||
+      performance.now() - lastGestureAt < GESTURE_SETTLE_MS ||
+      measuredEndOffset(scrollNode) - scrollNode.scrollTop <= scrollNode.clientHeight
+    )
+      return;
+    pinEnd();
+  };
+  scrollNode.addEventListener("scroll", check, { passive: true });
+  const content = scrollNode.firstElementChild;
+  const stopObserving = content ? observeResize([content], check) : () => {};
+  return () => {
+    unsubscribe();
+    scrollNode.removeEventListener("scroll", check);
+    stopObserving();
+  };
+}
+
 /**
  * Keeps the timeline following the live end, anchoring a newly sent turn near
  * the top, and letting the user scroll away. Follow lives in a store the
@@ -256,6 +290,7 @@ export function useTimelineFollow(input: TimelineFollowInput) {
   // Async settles outlive their render; this reads the visit shown now.
   const readCurrentFollow = useStableCallback(readFollow);
   const readCurrentVisit = useStableCallback(() => visit);
+  const readCurrentAnchor = useStableCallback(() => timelineAnchorMessageId);
   const isTimelineAtLogicalEnd = () => {
     const current = readFollow();
     return (
@@ -460,8 +495,14 @@ export function useTimelineFollow(input: TimelineFollowInput) {
       onScrollStart: handlePageScrollStart,
     });
     pageScrollControllerRef.current = controller;
+    const stopGuard = guardFollowedEnd(viewport, () => {
+      const list = legendListRef.current;
+      if (!list || readCurrentAnchor() !== null || readCurrentFollow().mode !== "following") return;
+      void list.scrollToOffset({ offset: measuredEndOffset(viewport.scrollNode), animated: false });
+    });
     return () => {
       unsubscribe();
+      stopGuard();
       controller.dispose();
       cancelBoundaryScroll();
       if (pageScrollControllerRef.current === controller) pageScrollControllerRef.current = null;

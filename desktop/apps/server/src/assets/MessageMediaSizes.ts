@@ -5,6 +5,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
 import { toHostDrivePath } from "../workspace/hostDrivePath.ts";
+import { keepImage } from "./KeptImages.ts";
 import { HEADER_IMAGE_EXTENSIONS, readImageDimensionsFromHeader } from "./MediaFile.ts";
 
 // Later images in a reply that embeds more size themselves as their asset URLs arrive.
@@ -12,11 +13,12 @@ const MESSAGE_MEDIA_SIZES_MAX = 32;
 
 /**
  * Reads the pixel sizes of the local images a finished message embeds, resolving relative paths
- * the way clients do. Missing or unreadable files are left out.
+ * the way clients do, and keeps a copy of each for the thread. Missing or unreadable files are left out.
  */
 export const readMessageMediaSizes = Effect.fn("MessageMediaSizes.read")(function* (
   markdown: string,
   workspaceRoot: string,
+  threadId: string,
 ) {
   const path = yield* Path.Path;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -41,7 +43,16 @@ export const readMessageMediaSizes = Effect.fn("MessageMediaSizes.read")(functio
     (file) =>
       // The reader refuses non-canonical paths (`./`, symlinks); asset URLs resolve them first too.
       toHostDrivePath(file.path).pipe(
-        Effect.flatMap((hostPath) => fileSystem.realPath(hostPath)),
+        Effect.flatMap((hostPath) =>
+          fileSystem.realPath(hostPath).pipe(
+            // The agent can delete or replace the file before anyone opens the message.
+            Effect.tap((canonicalFile) =>
+              keepImage({ threadId, requestedPath: hostPath, canonicalFile }).pipe(
+                Effect.forkDetach,
+              ),
+            ),
+          ),
+        ),
         Effect.flatMap(readImageDimensionsFromHeader),
         Effect.map((size) => (size === null ? [] : [[file.key, size] as const])),
         Effect.orElseSucceed(() => []),

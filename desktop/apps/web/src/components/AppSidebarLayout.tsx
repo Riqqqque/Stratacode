@@ -64,6 +64,8 @@ import {
   useSidebar,
   useSidebarVisibility,
 } from "./ui/sidebar";
+import { useStableCallback } from "../hooks/useStableCallback";
+import { hasSystemBack, registerPhoneBack } from "../lib/phoneBack";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { registerCommands, registerMenuAction } from "../shortcuts/dispatcher";
 import { resolveThreadRouteRef } from "../threadRoutes";
@@ -323,7 +325,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const router = useRouter();
   const usagePageOpen = useLocation({ select: (location) => location.pathname === "/usage" });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const { toggleSidebar } = useSidebar();
+  const { toggleSidebar, isMobile, openMobile, setOpenMobile } = useSidebar();
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   const isSidebarVisible = useSidebarVisibility();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
@@ -379,6 +381,18 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
       unsubscribe?.();
     };
   }, [keybindings, router, showSidebar, toggleSidebar, usagePageOpen]);
+
+  const phoneSidebar = useStableCallback(() => ({ isMobile, openMobile }));
+  const setPhoneSidebarOpen = useStableCallback(setOpenMobile);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- routes the phone's back gesture while the shell with the chat list is mounted
+  useEffect(() => {
+    if (!showSidebar || !hasSystemBack()) return;
+    return registerPhoneBack(router, {
+      isMobile: () => phoneSidebar().isMobile,
+      isOpen: () => phoneSidebar().openMobile,
+      setOpen: setPhoneSidebarOpen,
+    });
+  }, [phoneSidebar, router, setPhoneSidebarOpen, showSidebar]);
 
   // The control lives as long as the shell, so it carries the shell's commands. Created
   // once so re-renders never re-register them.

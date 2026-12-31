@@ -74,6 +74,54 @@ describe("applyUsageLimitsUpdate", () => {
   });
 });
 
+describe("several sessions reporting one allowance after a reset", () => {
+  const before = { ...session, usedPercent: 100 };
+  const after = { ...session, usedPercent: 0, resetsAt: "2026-09-03T17:00:00.000Z" };
+  const at = (second: number) => `2026-09-03T12:00:${String(second).padStart(2, "0")}.000Z`;
+  const apply = (previous: typeof published, window: object, second: number) =>
+    applyUsageLimitsUpdate({
+      previous,
+      checkedAt: at(second),
+      update: { windows: [window as typeof session] },
+    }) as typeof published;
+
+  it("does not flip back when a session still reports the earlier period", () => {
+    let limits = apply({ checkedAt, windows: [before, weekly] }, after, 1);
+    expect(limits.windows[0]).toEqual(after);
+    const reset = limits;
+    for (let second = 2; second < 20; second += 2) {
+      limits = apply(limits, before, second);
+      limits = apply(limits, after, second + 1);
+    }
+    expect(limits).toBe(reset);
+    expect(apply(limits, { ...after, usedPercent: 3 }, 30).windows[0]?.usedPercent).toBe(3);
+  });
+
+  it("ignores a lagging session's lower usage and rounded reset times", () => {
+    const limits = { checkedAt, windows: [{ ...session, usedPercent: 42 }, weekly] };
+    expect(apply(limits, { ...session, usedPercent: 40 }, 1)).toBe(limits);
+    const rounded = { ...session, usedPercent: 41, resetsAt: "2026-09-03T14:00:31.000Z" };
+    expect(apply(limits, rounded, 1)).toBe(limits);
+  });
+
+  it("holds a refill that keeps the reset time against sessions that missed it", () => {
+    const refilled = { ...before, usedPercent: 0 };
+    const probed = resolveUsageLimitsAfterProbe({
+      published: { checkedAt, windows: [before, weekly] },
+      probed: { checkedAt: at(5), windows: [refilled, weekly] },
+    }) as typeof published;
+    expect(apply(probed, before, 6)).toBe(probed);
+    expect(apply(probed, { ...before, usedPercent: 4 }, 7).windows[0]?.usedPercent).toBe(4);
+  });
+
+  it("accepts a different plan's window", () => {
+    const monthly = { ...session, kind: "monthly", windowDurationMins: 43_200, usedPercent: 1 };
+    expect(apply(published, monthly, 1).windows.some(({ usedPercent }) => usedPercent === 1)).toBe(
+      true,
+    );
+  });
+});
+
 describe("resolveUsageLimitsAfterProbe", () => {
   it("uses read order for windows while taking metadata from the successful probe", () => {
     const live = {
