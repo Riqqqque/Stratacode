@@ -1,4 +1,5 @@
 import { RefreshIcon } from "~/components/ui/refresh-icon";
+import { cn } from "~/lib/utils";
 import { CheckIcon, CircleArrowUpIcon, DownloadIcon, RotateCwIcon } from "lucide-react";
 import type { AnimationEventHandler } from "react";
 
@@ -52,15 +53,29 @@ function DesktopUpdateAvailableIcon() {
   );
 }
 
-function DesktopUpdateDownloadingIcon({ percent }: { readonly percent: number | null }) {
-  const normalizedPercent = normalizeDesktopUpdateDownloadPercent(percent);
+function DesktopUpdateDownloadingIcon({
+  percent,
+  verifying,
+  className,
+}: {
+  readonly percent: number | null;
+  readonly verifying: boolean;
+  readonly className: string | undefined;
+}) {
+  const normalizedPercent = verifying ? 25 : normalizeDesktopUpdateDownloadPercent(percent);
   const progressOffset = DOWNLOAD_PROGRESS_CIRCUMFERENCE * (1 - normalizedPercent / 100);
 
   return (
-    <span className="relative grid size-8 place-items-center">
+    <span className={cn("relative grid size-8 shrink-0 place-items-center", className)}>
+      {/* Buttons pull their icons in with a negative margin, which would shift an
+          absolutely positioned ring away from the arrow. */}
       <svg
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 size-full -rotate-90"
+        data-update-ring={verifying ? "verifying" : "progress"}
+        className={cn(
+          "pointer-events-none absolute inset-0 m-0! size-full",
+          verifying ? "motion-safe:animate-spin" : "-rotate-90",
+        )}
         viewBox="0 0 32 32"
       >
         <circle
@@ -81,10 +96,14 @@ function DesktopUpdateDownloadingIcon({ percent }: { readonly percent: number | 
           strokeDashoffset={progressOffset}
           strokeLinecap="round"
           strokeWidth="1.5"
-          className="transition-[stroke-dashoffset] duration-300 ease-out motion-reduce:transition-none"
+          className={cn(
+            "transition-[stroke-dashoffset] duration-300 ease-out motion-reduce:transition-none",
+            // Without motion a partial arc looks stuck, so show the finished download.
+            verifying && "motion-reduce:[stroke-dashoffset:0]",
+          )}
         />
       </svg>
-      <DownloadIcon className="size-4" />
+      <DownloadIcon className="size-4 m-0!" />
     </span>
   );
 }
@@ -104,11 +123,17 @@ function DesktopUpdateDownloadedIcon() {
 }
 
 export function DesktopUpdateStatusIcon({
+  className,
+  verifying = false,
   downloadPercent,
   isCheckAnimating,
   onCheckAnimationIteration,
   status,
 }: {
+  /** Sizes the progress ring to the button around it. */
+  readonly className?: string;
+  /** The download finished and its files are being checked. */
+  readonly verifying?: boolean;
   readonly downloadPercent?: number | null;
   readonly isCheckAnimating?: boolean;
   readonly onCheckAnimationIteration?: AnimationEventHandler<SVGSVGElement>;
@@ -116,7 +141,13 @@ export function DesktopUpdateStatusIcon({
 }) {
   if (status === "available") return <DesktopUpdateAvailableIcon />;
   if (status === "downloading") {
-    return <DesktopUpdateDownloadingIcon percent={downloadPercent ?? null} />;
+    return (
+      <DesktopUpdateDownloadingIcon
+        className={className}
+        percent={downloadPercent ?? null}
+        verifying={verifying}
+      />
+    );
   }
   if (status === "downloaded") return <DesktopUpdateDownloadedIcon />;
   if (status === "everything") return <CircleArrowUpIcon className="size-4" />;

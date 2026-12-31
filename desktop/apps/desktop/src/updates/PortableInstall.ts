@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 
@@ -13,6 +13,7 @@ $backup = [IO.Path]::Combine($stage, 'previous')
 $log = [IO.Path]::Combine($stage, 'update.log')
 $ready = [IO.Path]::Combine($stage,'ready')
 $reopen = [IO.Path]::Combine($stage,'reopen')
+$hold = $null
 function Move-UpdateDirectory([string]$source, [string]$destination) {
   $until = [DateTime]::UtcNow.AddSeconds(90)
   for ($attempt = 0; ; $attempt++) {
@@ -246,8 +247,18 @@ try {
   Assert-Portable
   if ([IO.Directory]::Exists($backup)) { throw 'Backup already exists' }
   [IO.File]::AppendAllText($log, 'Waiting for Stratacode to exit.' + [Environment]::NewLine)
-  $notice = @{ executable = [IO.Path]::Combine($live, 'Stratacode.exe'); helper = $PID } | ConvertTo-Json -Compress
-  [IO.File]::WriteAllText($ready, $notice)
+  $notice = @{
+    executable = [IO.Path]::Combine($live, 'Stratacode.exe')
+    helper = $PID
+    version = $env:SC_VERSION
+    proof = $env:SC_PROOF
+  } | ConvertTo-Json -Compress
+  # Windows drops this write lock if shutdown kills the helper. The next launch
+  # can then resume the transaction without trusting a recycled process ID.
+  $hold = [IO.File]::Open($ready, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::Read)
+  $bytes = [Text.Encoding]::UTF8.GetBytes($notice)
+  $hold.Write($bytes, 0, $bytes.Length)
+  $hold.Flush()
   $owner.WaitForExit()
   $ownerExited = $true
   $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -275,10 +286,12 @@ try {
   [IO.File]::AppendAllText($log, 'Installed ' + $env:SC_VERSION + [Environment]::NewLine)
 } catch {
   [IO.File]::AppendAllText($log, 'Update failed. ' + $_.Exception.Message + [Environment]::NewLine)
+  # The reopened app offers a retry with an explanation instead of failing silently.
+  if ($ownerExited) { try { [IO.File]::WriteAllText([IO.Path]::Combine($stage,'failed'), $env:SC_VERSION) } catch { } }
   exit 1
 } finally {
   if ($env:SC_ACTION -eq 'arm') {
-    try { [IO.File]::Delete($ready) } finally {
+    try { if ($hold) { $hold.Dispose(); [IO.File]::Delete($ready) } } finally {
       if ($ownerExited -and $canOpen) { Open-Stratacode }
     }
   }
@@ -296,6 +309,47 @@ while (!$p.WaitForExit(100)) {
 }
 exit 1
 `;
+
+const powershell = (systemRoot: string) =>
+  path.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+const flags = ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"];
+
+function helperEnv(systemRoot: string, variables: Record<string, string>) {
+  return {
+    SystemRoot: systemRoot,
+    TEMP: process.env.TEMP,
+    TMP: process.env.TMP,
+    SC_SCRIPT: helper,
+    SC_OWNER: String(process.pid),
+    ...variables,
+  };
+}
+
+/** Re-arm a verified stage before the app opens. The helper checks every file again. */
+export function resumePortableInstall(args: {
+  stage: string;
+  live: string;
+  version: string;
+  proof: string;
+}): boolean {
+  const systemRoot = process.env.SystemRoot;
+  if (process.platform !== "win32" || !systemRoot) return false;
+  const result = spawnSync(powershell(systemRoot), [...flags, launch], {
+    cwd: args.stage,
+    windowsHide: true,
+    timeout: 20_000,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+    env: helperEnv(systemRoot, {
+      SC_STAGE: args.stage,
+      SC_LIVE: args.live,
+      SC_VERSION: args.version,
+      SC_ACTION: "arm",
+      SC_PROOF: args.proof,
+    }),
+  });
+  return result.status === 0 && result.stdout.trim() === "ready";
+}
 
 export async function preparePortableInstall(args: {
   archive: string;
@@ -322,35 +376,20 @@ export async function preparePortableInstall(args: {
   const original = await fs.realpath(stage);
   const run = (action: "prepare" | "arm", proof = "") =>
     new Promise<string>((resolve, reject) => {
-      const child = spawn(
-        path.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
-        [
-          "-NoLogo",
-          "-NoProfile",
-          "-NonInteractive",
-          "-Command",
-          action === "arm" ? launch : helper,
-        ],
-        {
-          cwd: stage,
-          windowsHide: true,
-          stdio: ["ignore", "pipe", "ignore"],
-          env: {
-            SystemRoot: systemRoot,
-            TEMP: process.env.TEMP,
-            TMP: process.env.TMP,
-            SC_SCRIPT: helper,
-            SC_STAGE: stage,
-            SC_LIVE: live,
-            SC_ZIP: args.archive,
-            SC_DIGEST: digest,
-            SC_OWNER: String(process.pid),
-            SC_VERSION: args.version,
-            SC_ACTION: action,
-            SC_PROOF: proof,
-          },
-        },
-      );
+      const child = spawn(powershell(systemRoot), [...flags, action === "arm" ? launch : helper], {
+        cwd: stage,
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "ignore"],
+        env: helperEnv(systemRoot, {
+          SC_STAGE: stage,
+          SC_LIVE: live,
+          SC_ZIP: args.archive,
+          SC_DIGEST: digest,
+          SC_VERSION: args.version,
+          SC_ACTION: action,
+          SC_PROOF: proof,
+        }),
+      });
       let result = "";
       child.stdout.setEncoding("utf8");
       child.stdout.on("data", (text: string) => {
@@ -401,7 +440,8 @@ export async function preparePortableInstall(args: {
       },
       requestRelaunch: async () => {
         if (!armed || (await fs.realpath(stage)) !== original) throw new Error("Update not ready.");
-        await fs.writeFile(path.join(stage, "relaunch"), "1", { flag: "wx" });
+        // A postponed quit can be requested again. The helper only honors a recent request.
+        await fs.writeFile(path.join(stage, "relaunch"), "1");
       },
       discard,
     };

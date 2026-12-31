@@ -15,6 +15,7 @@ import { expect, vi } from "vite-plus/test";
 import { windowsReleaseVersion, windowsReleaseInfo } from "./windowsRelease.ts";
 import * as WindowsRestart from "./WindowsRestart.ts";
 import * as WindowsDownload from "./WindowsDownload.ts";
+import * as WindowsLaunch from "./WindowsLaunch.ts";
 
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
@@ -173,7 +174,23 @@ describe("DesktopUpdates", () => {
                   ? ["relaunch"]
                   : [],
             );
-            assert.isFalse((yield* updates.downloadPortable!).accepted);
+            // The queued button restarts later without downloading again.
+            harness.installSteps.length = 0;
+            const still = yield* updates.downloadPortable!;
+            assert.equal(still.state.portableUpdate, "queued");
+            if (scenario === "busy") {
+              assert.isFalse(still.completed);
+              assert.include(still.state.message ?? "", "still running");
+              assert.deepEqual(harness.installSteps, []);
+              idle.mockReturnValue(Effect.succeed(true));
+              const restarted = yield* updates.downloadPortable!;
+              assert.isTrue(restarted.completed);
+              assert.isNull(restarted.state.message);
+              assert.deepEqual(harness.installSteps, ["relaunch", "quit"]);
+            } else if (scenario === "already quitting") {
+              assert.isFalse(still.completed);
+              assert.deepEqual(harness.installSteps, []);
+            }
             assert.equal(stage.mock.calls.length, 1);
             assert.equal(harness.quitAndInstalls(), 0);
           } finally {
@@ -185,6 +202,44 @@ describe("DesktopUpdates", () => {
       ).pipe(Effect.provide(harness.layer));
     });
   }
+
+  it.effect("explains a failed swap and lets the user retry it", () => {
+    const harness = makeHarness({
+      platform: "win32",
+      env: { T3CODE_DESKTOP_MOCK_UPDATES: "false" },
+    });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const request = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+          Response.json({
+            ...release,
+            assets: [{ ...release.assets[0], digest: "sha256:" + "b".repeat(64) }],
+          }),
+        );
+        const failed = vi.spyOn(WindowsLaunch, "windowsUpdateFailed").mockReturnValue(true);
+        const clear = vi.spyOn(WindowsLaunch, "clearWindowsUpdateFailure").mockReturnValue();
+        const stage = vi
+          .spyOn(WindowsDownload, "stageWindowsRelease")
+          .mockResolvedValueOnce({ requestRelaunch: async () => {} });
+        try {
+          const updates = yield* DesktopUpdates.DesktopUpdates;
+          yield* updates.configure;
+          const { state } = yield* updates.check("poll");
+          assert.equal(state.portableUpdate, "failed");
+          assert.include(state.message ?? "", "current version was kept");
+          const retried = yield* updates.downloadPortable!;
+          assert.equal(retried.state.portableUpdate, "queued");
+          assert.isNull(retried.state.message);
+          assert.equal(clear.mock.calls.length, 1);
+        } finally {
+          stage.mockRestore();
+          clear.mockRestore();
+          failed.mockRestore();
+          request.mockRestore();
+        }
+      }),
+    ).pipe(Effect.provide(harness.layer));
+  });
 
   it.effect("joins a background Windows poll instead of requiring another click", () => {
     const harness = makeHarness({

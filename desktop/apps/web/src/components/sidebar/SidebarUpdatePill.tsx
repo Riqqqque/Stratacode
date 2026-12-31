@@ -306,6 +306,20 @@ export function usePortableUpdate(state: DesktopUpdateState | null) {
           return;
         }
         const result = await bridge.downloadUpdate();
+        if (state?.portableUpdate === "queued") {
+          if (!result.completed) {
+            toastManager.add(
+              stackedThreadToast({
+                type: "info",
+                title: messages(msg("Update ready")),
+                description:
+                  result.state.message ??
+                  messages(msg("Quit Stratacode from the tray and reopen it to finish updating.")),
+              }),
+            );
+          }
+          return;
+        }
         if (
           !result.completed &&
           result.state.portableUpdate !== "downloading" &&
@@ -351,21 +365,23 @@ function ManualUpdateNotice({ state }: { state: DesktopUpdateState }) {
           <TooltipTrigger
             render={
               <Button
-                variant={state.portableUpdate ? "warning-outline" : "ghost"}
+                // The progress ring is the outline while an update downloads.
+                variant={
+                  state.portableUpdate && status !== "downloading" ? "warning-outline" : "ghost"
+                }
                 size="icon-sm-pill"
+                className={cn(status === "downloading" && "text-warning-foreground opacity-100!")}
                 aria-label={portable.label}
                 aria-disabled={!portable.canStart || undefined}
                 onClick={() => void portable.start()}
               >
-                {status === "downloading" && state.downloadPercent === 100 ? (
-                  <LoaderCircleIcon aria-hidden className="size-4 motion-safe:animate-spin" />
-                ) : (
-                  <DesktopUpdateStatusIcon
-                    status={status}
-                    isCheckAnimating={status === "checking"}
-                    downloadPercent={state.downloadPercent}
-                  />
-                )}
+                <DesktopUpdateStatusIcon
+                  className="sm:size-7"
+                  status={status}
+                  isCheckAnimating={status === "checking"}
+                  downloadPercent={state.downloadPercent}
+                  verifying={state.downloadPercent === 100}
+                />
               </Button>
             }
           />

@@ -9,7 +9,7 @@ import * as Electron from "electron";
 import { readFileSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { repairShortcuts } from "./WindowsShortcuts.ts";
+import { repairLoginItem, repairShortcuts } from "./WindowsShortcuts.ts";
 
 export interface ElectronAppMetadata {
   readonly appVersion: string;
@@ -229,6 +229,7 @@ export const make = ElectronApp.of({
               existsSync(icon) ? icon : exe,
               id,
             );
+            repairLoginItem(Electron.app, exe, process.env.LOCALAPPDATA ?? "", id);
           })
           .catch(() => {
             // Explorer integration is optional. Keep the app usable if it is unavailable.

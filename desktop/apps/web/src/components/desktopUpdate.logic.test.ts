@@ -62,9 +62,10 @@ describe("desktop update button state", () => {
     );
     const queued = { ...offer, portableUpdate: "queued" } as const;
     expect(getPortableUpdateView(queued)?.detail).toContain("quit");
+    expect(getPortableUpdateView({ ...queued, message: "Busy." })?.detail).toBe("Busy.");
     for (const state of [transfer, queued]) {
       expect(canCheckForUpdate(state)).toBe(false);
-      expect(getPortableUpdateView(state)?.canStart).toBe(false);
+      expect(getPortableUpdateView(state)?.canStart).toBe(state === queued);
       expect(resolveDesktopUpdateButtonAction(state)).toBe("none");
     }
   });

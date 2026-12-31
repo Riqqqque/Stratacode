@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vite-plus/test";
-import { repairShortcuts } from "./WindowsShortcuts.ts";
+import { repairLoginItem, repairShortcuts } from "./WindowsShortcuts.ts";
 const exe = "C:/Local/Programs/Stratacode/app/Stratacode.exe";
 const calls = (target: string, overrides = {}, active = exe) => {
   const shell = {
@@ -57,4 +57,42 @@ it("never creates missing pins or lets the portable build reclaim them", () => {
   });
   run();
   expect(shell.writeShortcutLink).toHaveBeenCalledTimes(2);
+});
+
+const login = (path: string, overrides = {}) => ({
+  getLoginItemSettings: vi.fn(() => ({
+    launchItems: [
+      {
+        name: "app",
+        path,
+        args: [] as string[],
+        scope: "user" as const,
+        enabled: true,
+        ...overrides,
+      },
+    ],
+  })),
+  setLoginItemSettings: vi.fn(),
+});
+it("moves a sign-in entry from an old copy to the installed app", () => {
+  for (const enabled of [true, false]) {
+    const app = login("C:\\Project Folder\\dist\\Stratacode.exe", { enabled });
+    repairLoginItem(app, exe, "C:/Local", "app");
+    expect(app.setLoginItemSettings.mock.calls).toEqual([
+      [{ name: "app", path: exe, openAtLogin: true, enabled }],
+    ]);
+  }
+});
+it("leaves other sign-in entries alone and never creates one", () => {
+  for (const [app, active] of [
+    [login(exe), exe],
+    [login("D:/dist/Stratacode.exe", { name: "other" }), exe],
+    [login("D:/dist/Stratacode.exe", { scope: "machine" }), exe],
+    [login("D:/dist/Stratacode.exe", { args: ["--custom"] }), exe],
+    [login("D:/dist/Other.exe"), exe],
+    [login(exe), "D:/dist/Stratacode.exe"],
+  ] as const) {
+    repairLoginItem(app, active, "C:/Local", "app");
+    expect(app.setLoginItemSettings).not.toHaveBeenCalled();
+  }
 });

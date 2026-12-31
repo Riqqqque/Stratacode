@@ -1,5 +1,5 @@
 import { win32 as path } from "node:path";
-import type { ShortcutDetails } from "electron";
+import type { LoginItemSettings, Settings, ShortcutDetails } from "electron";
 
 interface Shortcuts {
   readShortcutLink(file: string): ShortcutDetails;
@@ -7,6 +7,26 @@ interface Shortcuts {
 }
 const same = (a: string | undefined, b: string) =>
   !!a && path.normalize(a).toLowerCase() === path.normalize(b).toLowerCase();
+
+interface LoginItems {
+  getLoginItemSettings(): Pick<LoginItemSettings, "launchItems">;
+  setLoginItemSettings(settings: Settings): void;
+}
+const installed = (exe: string, local: string) =>
+  !!local && same(exe, path.join(local, "Programs", "Stratacode", "app", "Stratacode.exe"));
+
+// The sign-in entry stores an absolute path. After moving from a portable copy it
+// would keep starting that old build, so follow the installed app like the links do.
+export function repairLoginItem(app: LoginItems, exe: string, local: string, name: string) {
+  if (!installed(exe, local)) return;
+  const item = app
+    .getLoginItemSettings()
+    .launchItems.find((entry) => entry.scope === "user" && entry.name === name);
+  if (!item || same(item.path, exe)) return;
+  if (path.basename(item.path).toLowerCase() !== "stratacode.exe" || item.args.length > 0) return;
+  // Keep a Task Manager opt-out. Never create an entry the user did not ask for.
+  app.setLoginItemSettings({ name, path: exe, openAtLogin: true, enabled: item.enabled });
+}
 
 // Only the registered per-user layout may repair links. A portable copy must
 // never take them back when opened from an old download or a backup.
@@ -19,8 +39,7 @@ export function repairShortcuts(
   icon: string,
   appUserModelId: string,
 ) {
-  if (!local || !same(exe, path.join(local, "Programs", "Stratacode", "app", "Stratacode.exe")))
-    return;
+  if (!installed(exe, local)) return;
   const cwd = path.dirname(exe);
   for (const folder of [
     path.join(roaming, "Microsoft", "Internet Explorer", "Quick Launch", "User Pinned", "TaskBar"),

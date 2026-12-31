@@ -121,16 +121,50 @@ describe("SidebarUpdatePill update everything", () => {
     expect(downloadUpdate).not.toHaveBeenCalled();
     const button = screen.getByRole("button", { name: "Update & restart" });
     await userEvent.click(button);
-    // A second click on the queued button must not prepare another installer.
-    const queuedButton = screen.getByRole("button", { name: "Update ready" }).element();
-    if (!(queuedButton instanceof HTMLButtonElement)) throw new Error("Expected a button");
-    queuedButton.click();
-    await expect
-      .element(page.getByRole("button", { name: "Update ready" }))
-      .toHaveAttribute("aria-disabled", "true");
-    expect(downloadUpdate).toHaveBeenCalledOnce();
+    // The queued button asks the desktop to restart into the prepared installer.
+    const queuedButton = page.getByRole("button", { name: "Restart to update" });
+    await expect.element(queuedButton).not.toHaveAttribute("aria-disabled");
+    await userEvent.click(queuedButton);
+    expect(downloadUpdate).toHaveBeenCalledTimes(2);
     expect(installUpdate).not.toHaveBeenCalled();
   });
+
+  it.each([0, 37, 100])(
+    "keeps the ring centered on the arrow and button at %i%%",
+    async (percent) => {
+      using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
+      using _bridge = stubGlobal("desktopBridge", { downloadUpdate: vi.fn() });
+      setup({
+        ...nightlyUpdate([]),
+        appArch: "x64",
+        enabled: false,
+        status: "manual",
+        channel: "latest",
+        availableVersion: "1.0.1",
+        portableUpdate: "downloading",
+        downloadPercent: percent,
+      });
+      await using screen = await render(<SidebarUpdatePill />);
+      const button = screen.container.querySelector("button")!;
+      const ring = button.querySelector("[data-update-ring]")!;
+      const arrow = button.querySelector("svg:not([data-update-ring])")!;
+      expect(ring.getAttribute("data-update-ring")).toBe(
+        percent === 100 ? "verifying" : "progress",
+      );
+      // A rotating box still has a fixed center.
+      const center = (element: Element) => {
+        const box = element.getBoundingClientRect();
+        return [box.x + box.width / 2, box.y + box.height / 2] as const;
+      };
+      const [x, y] = center(button);
+      for (const element of [ring, arrow]) {
+        expect(Math.abs(center(element)[0] - x)).toBeLessThan(0.1);
+        expect(Math.abs(center(element)[1] - y)).toBeLessThan(0.1);
+      }
+      expect((ring as SVGElement).clientWidth).toBe(button.offsetWidth);
+      expect(getComputedStyle(button).opacity).toBe("1");
+    },
+  );
 
   it.each(["ready", "manual", "current", "refused"] as const)(
     "checks then downloads only an eligible Windows offer (%s)",

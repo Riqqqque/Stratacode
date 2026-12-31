@@ -144,7 +144,7 @@ export function getPortableUpdateView(
         (state.status === "error" && state.message?.trim()) ||
         resolve(
           msg(
-            "If a newer version is available, download it and restart when idle. Active chats postpone installation until you quit. Finish terminal commands first.",
+            "If a newer version is available, download it and restart. Running chats postpone the restart. Finish terminal commands first.",
           ),
         ),
       canStart: true,
@@ -159,7 +159,7 @@ export function getPortableUpdateView(
         label: resolve(msg("Update & restart")),
         detail: resolve(
           msg(
-            "Download and restart when idle. Active chats postpone installation until you quit. Finish terminal commands first.",
+            "Download and restart. Running chats postpone the restart. Finish terminal commands first.",
           ),
         ),
         canStart: true,
@@ -188,13 +188,15 @@ export function getPortableUpdateView(
     case "queued":
       return {
         title: resolve(msg`Update ${{ version }} ready`),
-        label: resolve(msg("Update ready")),
-        detail: resolve(
-          msg(
-            "Stratacode restarts automatically if idle. If it stays open, finish your work, quit from the tray and reopen it.",
+        label: resolve(msg("Restart to update")),
+        detail:
+          state.message?.trim() ||
+          resolve(
+            msg(
+              "Restart when your chats and terminal commands finish. It also installs the next time you quit or start Stratacode.",
+            ),
           ),
-        ),
-        canStart: false,
+        canStart: true,
       };
     default:
       return null;

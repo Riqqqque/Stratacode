@@ -51,6 +51,7 @@ import {
 } from "./releaseNotes.ts";
 import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
+import { clearWindowsUpdateFailure, windowsUpdateFailed } from "./WindowsLaunch.ts";
 import { canRestartWindows } from "./WindowsRestart.ts";
 import { checkWindowsRelease } from "./windowsRelease.ts";
 import { stageWindowsRelease, type WindowsAsset } from "./WindowsDownload.ts";
@@ -441,6 +442,7 @@ export const make = Effect.gen(function* () {
   >([]);
   const finishedUpdateActions = yield* PubSub.unbounded<UpdateAction>();
   const portableAsset = yield* Ref.make<WindowsAsset | undefined>(undefined);
+  const portableRestart = yield* Ref.make<(() => Promise<void>) | undefined>(undefined);
   const updaterConfiguredRef = yield* Ref.make(false);
   const lastCheckFailedRef = yield* Ref.make(false);
   const lastLoggedDownloadMilestoneRef = yield* Ref.make(-1);
@@ -729,12 +731,24 @@ export const make = Effect.gen(function* () {
           const offer = yield* offerable(release.version, state);
           yield* Ref.set(portableAsset, offer ? release.asset : undefined);
           const { portableUpdate: _previous, ...base } = state;
+          const interrupted =
+            offer &&
+            release.asset !== undefined &&
+            windowsUpdateFailed(yield* HostProcess.ExecutablePath, release.version);
           yield* setState(
             offer
               ? {
                   ...reduceDesktopUpdateStateOnUpdateAvailable(base, release.version, checkedAt),
                   status: "manual",
-                  ...(release.asset ? { portableUpdate: "ready" as const } : {}),
+                  ...(interrupted
+                    ? {
+                        portableUpdate: "failed" as const,
+                        message:
+                          "The last update could not finish, so your current version was kept. Close other Stratacode windows and try again.",
+                      }
+                    : release.asset
+                      ? { portableUpdate: "ready" as const }
+                      : {}),
                 }
               : yield* noOfferState(base, checkedAt),
           );
@@ -790,7 +804,51 @@ export const make = Effect.gen(function* () {
     ),
   );
 
+  // The installer is already armed. Restart only when no local work would be cut off.
+  const restartPortable = Effect.gen(function* () {
+    const request = yield* Ref.get(portableRestart);
+    if (!request || (yield* Ref.get(desktopState.quitting))) return "unavailable" as const;
+    if (
+      !(yield* canRestartWindows(
+        pool,
+        environment.path.join(environment.stateDir, "statev2.sqlite"),
+      ))
+    )
+      return "busy" as const;
+    const restart = yield* Effect.tryPromise({
+      try: request,
+      catch: () => "Could not request a restart. The update will install on exit.",
+    }).pipe(Effect.result);
+    if (restart._tag === "Failure") {
+      yield* logUpdaterWarning(restart.failure);
+      return "unavailable" as const;
+    }
+    if (yield* Ref.get(desktopState.quitting)) return "unavailable" as const;
+    yield* electronApp.quit;
+    return "restarting" as const;
+  });
+
   const downloadPortable = Effect.gen(function* () {
+    if ((yield* Ref.get(updateStateRef)).portableUpdate === "queued") {
+      if (!(yield* tryStartUpdateAction("download")))
+        return { accepted: false, completed: false, state: yield* Ref.get(updateStateRef) };
+      return yield* Effect.gen(function* () {
+        const outcome = yield* restartPortable;
+        const queued = yield* Ref.get(updateStateRef);
+        const next: DesktopUpdateState = {
+          ...queued,
+          message:
+            outcome === "busy"
+              ? "A chat or background task is still running. Try again when it finishes, or quit Stratacode to install now."
+              : outcome === "unavailable"
+                ? "Quit Stratacode from the tray and reopen it to finish updating."
+                : null,
+        };
+        yield* setState(next);
+        const restarting = outcome === "restarting";
+        return { accepted: restarting, completed: restarting, state: next };
+      }).pipe(Effect.ensuring(finishUpdateAction("download")));
+    }
     // A scheduled poll may still own the release metadata when the user clicks.
     if (Option.isSome(yield* activeUpdateAction)) yield* awaitWindowsCheck;
     const state = yield* Ref.get(updateStateRef);
@@ -815,6 +873,7 @@ export const make = Effect.gen(function* () {
         message: null,
       };
       yield* setState(downloading);
+      clearWindowsUpdateFailure(yield* HostProcess.ExecutablePath);
       const staged = yield* Effect.tryPromise({
         try: (signal) =>
           stageWindowsRelease(asset, signal, async (percent) => {
@@ -831,22 +890,11 @@ export const make = Effect.gen(function* () {
         message: staged._tag === "Success" ? null : staged.failure,
       };
       yield* setState(next);
-      // The installer is already armed. If the host is busy or we cannot prove
-      // it is idle, keep it queued for a normal user-initiated exit.
-      if (
-        staged._tag === "Success" &&
-        !(yield* Ref.get(desktopState.quitting)) &&
-        (yield* canRestartWindows(
-          pool,
-          environment.path.join(environment.stateDir, "statev2.sqlite"),
-        ))
-      ) {
-        const restart = yield* Effect.tryPromise({
-          try: () => staged.success.requestRelaunch(),
-          catch: () => "Could not request a restart. The update will install on exit.",
-        }).pipe(Effect.result);
-        if (restart._tag === "Failure") yield* logUpdaterWarning(restart.failure);
-        else if (!(yield* Ref.get(desktopState.quitting))) yield* electronApp.quit;
+      // If the host is busy or we cannot prove it is idle, keep the update queued
+      // for the sidebar button or the next normal exit.
+      if (staged._tag === "Success") {
+        yield* Ref.set(portableRestart, staged.success.requestRelaunch);
+        yield* restartPortable;
       }
       return { accepted: true, completed: staged._tag === "Success", state: next };
     }).pipe(

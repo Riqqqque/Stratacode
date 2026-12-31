@@ -25,7 +25,7 @@ Try this first in a trusted project.
 
 ### Updating
 
-Starting with Windows v0.5.12, choose **Update & restart** in the sidebar when a release is available. Finish terminal commands first. Stratacode checks the download and restarts if the workspace is idle. If you see **Update ready**, finish your work, quit Stratacode from the tray and reopen it. Older versions can use the [Windows installer](https://github.com/Riqqqque/Stratacode/releases/latest/download/Stratacode-Setup.exe) to get this button.
+Starting with Windows v0.5.12, choose **Update & restart** in the sidebar when a release is available. Finish terminal commands first. Stratacode checks the download and restarts if the workspace is idle. If you see **Restart to update**, choose it when your chats finish. A prepared update also installs the next time you quit or start Stratacode, including after a Windows restart. Older versions can use the [Windows installer](https://github.com/Riqqqque/Stratacode/releases/latest/download/Stratacode-Setup.exe) to get this button.
 
 On Android, open the [latest signed APK](https://github.com/Riqqqque/Stratacode/releases/download/v0.5.12/Stratacode-Android.apk) and approve the system update prompt. The latest Android companion is 0.5.12. Use this link if the phone reports that it cannot find an update during a Windows-only release.
 

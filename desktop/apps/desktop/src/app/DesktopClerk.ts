@@ -1,4 +1,4 @@
-import { handOffWindowsLaunch } from "../updates/WindowsLaunch.ts";
+import { handOffWindowsLaunch, resumeWindowsUpdate } from "../updates/WindowsLaunch.ts";
 import { createClerkBridge } from "@clerk/electron";
 import * as NodeURL from "node:url";
 import { storage } from "@clerk/electron/storage";
@@ -145,7 +145,12 @@ export const make = Effect.gen(function* () {
     return yield* Effect.interrupt;
   }
   // Waiting here would keep the old executable locked during the swap.
-  if (environment.platform === "win32" && environment.isPackaged && handOffWindowsLaunch(execPath)) {
+  // An update interrupted by a Windows shutdown continues here, then reopens the app.
+  if (
+    environment.platform === "win32" &&
+    environment.isPackaged &&
+    (handOffWindowsLaunch(execPath) || resumeWindowsUpdate(execPath, environment.appVersion))
+  ) {
     yield* electronApp.exit(0);
     return yield* Effect.interrupt;
   }
