@@ -318,7 +318,7 @@ it("tells the next completed turn about pull request watches Stop ended, once", 
   assert.deepEqual(pending([{ ...initial, status: "rolled_back" }]), []);
 });
 
-it("tells the next turn only after a failed run whose turn T3 interrupted", () => {
+it("tells the next turn only after a failed run whose turn Stratacode interrupted", () => {
   const at = (seconds: number) => DateTime.makeUnsafe(seconds * 1000);
   const started = (ordinal: number, extra: Partial<OrchestrationV2Run> = {}) =>
     run(ordinal, claudeThread, {

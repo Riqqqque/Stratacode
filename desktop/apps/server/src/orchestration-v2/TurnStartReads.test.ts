@@ -517,7 +517,7 @@ it.effect.each(["sqlite"] as const)(
           ...item,
           id: TurnItemId.make("attachment:recording"),
           type: "dynamic_tool",
-          toolName: "mcp__t3-code__preview_recording_stop",
+          toolName: "mcp__stratacode__preview_recording_stop",
           input: {},
           output: [
             { type: "text", text: JSON.stringify({ id: recordingId, mimeType: "video/webm" }) },
@@ -594,7 +594,7 @@ it.effect(
         (ordinal) => putTool(ordinal, "Read", { type: "text", file: { content } }),
         { discard: true },
       );
-      yield* putTool(201, "mcp__t3-code__html_render", {
+      yield* putTool(201, "mcp__stratacode__html_render", {
         htmlRender: { attachmentId: pageId, title: "Page", height: 400 },
       });
 

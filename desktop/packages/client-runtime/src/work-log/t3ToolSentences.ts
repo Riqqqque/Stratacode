@@ -598,103 +598,103 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "Create\nCreating\nCreated\nT3 threads",
+    "Create\nCreating\nCreated\nStratacode threads",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Creating T3 threads",
-            completed: "Created T3 threads",
-            failed: "Failed to create T3 threads",
-            declined: "Declined to create T3 threads",
-            stopped: "Stopped creating T3 threads",
-            other: "Creating T3 threads",
+            inProgress: "Creating Stratacode threads",
+            completed: "Created Stratacode threads",
+            failed: "Failed to create Stratacode threads",
+            declined: "Declined to create Stratacode threads",
+            stopped: "Stopped creating Stratacode threads",
+            other: "Creating Stratacode threads",
           },
         )}`,
     },
   ],
   [
-    "Start\nStarting\nStarted\na T3 thread",
+    "Start\nStarting\nStarted\na Stratacode thread",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Starting a T3 thread",
-            completed: "Started a T3 thread",
-            failed: "Failed to start a T3 thread",
-            declined: "Declined to start a T3 thread",
-            stopped: "Stopped starting a T3 thread",
-            other: "Starting a T3 thread",
+            inProgress: "Starting a Stratacode thread",
+            completed: "Started a Stratacode thread",
+            failed: "Failed to start a Stratacode thread",
+            declined: "Declined to start a Stratacode thread",
+            stopped: "Stopped starting a Stratacode thread",
+            other: "Starting a Stratacode thread",
           },
         )}`,
     },
   ],
   [
-    "List\nListing\nListed\nT3 threads",
+    "List\nListing\nListed\nStratacode threads",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Listing T3 threads",
-            completed: "Listed T3 threads",
-            failed: "Failed to list T3 threads",
-            declined: "Declined to list T3 threads",
-            stopped: "Stopped listing T3 threads",
-            other: "Listing T3 threads",
+            inProgress: "Listing Stratacode threads",
+            completed: "Listed Stratacode threads",
+            failed: "Failed to list Stratacode threads",
+            declined: "Declined to list Stratacode threads",
+            stopped: "Stopped listing Stratacode threads",
+            other: "Listing Stratacode threads",
           },
         )}`,
     },
   ],
   [
-    "Read\nReading\nRead\na T3 thread",
+    "Read\nReading\nRead\na Stratacode thread",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Reading a T3 thread",
-            completed: "Read a T3 thread",
-            failed: "Failed to read a T3 thread",
-            declined: "Declined to read a T3 thread",
-            stopped: "Stopped reading a T3 thread",
-            other: "Reading a T3 thread",
+            inProgress: "Reading a Stratacode thread",
+            completed: "Read a Stratacode thread",
+            failed: "Failed to read a Stratacode thread",
+            declined: "Declined to read a Stratacode thread",
+            stopped: "Stopped reading a Stratacode thread",
+            other: "Reading a Stratacode thread",
           },
         )}`,
     },
   ],
   [
-    "Send\nSending\nSent\nto a T3 thread",
+    "Send\nSending\nSent\nto a Stratacode thread",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Sending to a T3 thread",
-            completed: "Sent to a T3 thread",
-            failed: "Failed to send to a T3 thread",
-            declined: "Declined to send to a T3 thread",
-            stopped: "Stopped sending to a T3 thread",
-            other: "Sending to a T3 thread",
+            inProgress: "Sending to a Stratacode thread",
+            completed: "Sent to a Stratacode thread",
+            failed: "Failed to send to a Stratacode thread",
+            declined: "Declined to send to a Stratacode thread",
+            stopped: "Stopped sending to a Stratacode thread",
+            other: "Sending to a Stratacode thread",
           },
         )}`,
     },
   ],
   [
-    "Wait\nWaiting\nWaited\nfor a T3 thread",
+    "Wait\nWaiting\nWaited\nfor a Stratacode thread",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Waiting for a T3 thread",
-            completed: "Waited for a T3 thread",
-            failed: "Failed to wait for a T3 thread",
-            declined: "Declined to wait for a T3 thread",
-            stopped: "Stopped waiting for a T3 thread",
-            other: "Waiting for a T3 thread",
+            inProgress: "Waiting for a Stratacode thread",
+            completed: "Waited for a Stratacode thread",
+            failed: "Failed to wait for a Stratacode thread",
+            declined: "Declined to wait for a Stratacode thread",
+            stopped: "Stopped waiting for a Stratacode thread",
+            other: "Waiting for a Stratacode thread",
           },
         )}`,
     },
@@ -734,18 +734,18 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "Interrupt\nInterrupting\nRequested an interrupt of\na T3 thread",
+    "Interrupt\nInterrupting\nRequested an interrupt of\na Stratacode thread",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Interrupting a T3 thread",
-            completed: "Requested an interrupt of a T3 thread",
-            failed: "Failed to interrupt a T3 thread",
-            declined: "Declined to interrupt a T3 thread",
-            stopped: "Stopped interrupting a T3 thread",
-            other: "Interrupting a T3 thread",
+            inProgress: "Interrupting a Stratacode thread",
+            completed: "Requested an interrupt of a Stratacode thread",
+            failed: "Failed to interrupt a Stratacode thread",
+            declined: "Declined to interrupt a Stratacode thread",
+            stopped: "Stopped interrupting a Stratacode thread",
+            other: "Interrupting a Stratacode thread",
           },
         )}`,
     },
@@ -1533,18 +1533,18 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "Update\nUpdating\nUpdated\nT3 thread metadata",
+    "Update\nUpdating\nUpdated\nStratacode thread metadata",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Updating T3 thread metadata",
-            completed: "Updated T3 thread metadata",
-            failed: "Failed to update T3 thread metadata",
-            declined: "Declined to update T3 thread metadata",
-            stopped: "Stopped updating T3 thread metadata",
-            other: "Updating T3 thread metadata",
+            inProgress: "Updating Stratacode thread metadata",
+            completed: "Updated Stratacode thread metadata",
+            failed: "Failed to update Stratacode thread metadata",
+            declined: "Declined to update Stratacode thread metadata",
+            stopped: "Stopped updating Stratacode thread metadata",
+            other: "Updating Stratacode thread metadata",
           },
         )}`,
     },
@@ -1992,35 +1992,35 @@ const T3_TOOL_SENTENCES: ReadonlyMap<string, T3ToolSentence> = new Map<string, T
     },
   ],
   [
-    "Write\nWriting\nWrote\nT3 feedback",
+    "Write\nWriting\nWrote\nStratacode feedback",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Writing T3 feedback",
-            completed: "Wrote T3 feedback",
-            failed: "Failed to write T3 feedback",
-            declined: "Declined to write T3 feedback",
-            stopped: "Stopped writing T3 feedback",
-            other: "Writing T3 feedback",
+            inProgress: "Writing Stratacode feedback",
+            completed: "Wrote Stratacode feedback",
+            failed: "Failed to write Stratacode feedback",
+            declined: "Declined to write Stratacode feedback",
+            stopped: "Stopped writing Stratacode feedback",
+            other: "Writing Stratacode feedback",
           },
         )}`,
     },
   ],
   [
-    "Search\nSearching\nSearched\nT3 tools",
+    "Search\nSearching\nSearched\nStratacode tools",
     {
       detail: ({ status }: { status: string }) =>
         msg`${select(
           { status },
           {
-            inProgress: "Searching T3 tools",
-            completed: "Searched T3 tools",
-            failed: "Failed to search T3 tools",
-            declined: "Declined to search T3 tools",
-            stopped: "Stopped searching T3 tools",
-            other: "Searching T3 tools",
+            inProgress: "Searching Stratacode tools",
+            completed: "Searched Stratacode tools",
+            failed: "Failed to search Stratacode tools",
+            declined: "Declined to search Stratacode tools",
+            stopped: "Stopped searching Stratacode tools",
+            other: "Searching Stratacode tools",
           },
         )}`,
     },

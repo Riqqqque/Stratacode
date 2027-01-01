@@ -1338,45 +1338,45 @@ describe("extractMcpToolCallIdentity", () => {
       sessionUpdate: "tool_call",
       toolCallId: "exec-f4591587-0754-4bb4-990b-f2767894ba93",
       kind: "execute",
-      title: "mcp.t3-code.orchestrator_capabilities",
+      title: "mcp.stratacode.orchestrator_capabilities",
       status: "in_progress",
-      rawInput: { server: "t3-code", tool: "orchestrator_capabilities", arguments: {} },
+      rawInput: { server: "stratacode", tool: "orchestrator_capabilities", arguments: {} },
       _meta: { is_mcp_tool_call: true },
     });
 
     expect(extractMcpToolCallIdentity(toolCall)).toEqual({
-      server: "t3-code",
+      server: "stratacode",
       tool: "orchestrator_capabilities",
     });
   });
 
-  it("recovers T3 identity from fx calls titled with a display name", () => {
+  it("recovers Stratacode identity from fx calls titled with a display name", () => {
     // fx 0.0.20 names the call in `name` and `_meta.fx.toolCall.mcp`; `title` is for display.
     const toolCall = toolCallFromUpdate({
       sessionUpdate: "tool_call",
-      toolCallId: "mcp_t3-code_html_render-1796988930686612895-11",
-      name: "mcp_t3-code_html_render",
+      toolCallId: "mcp_stratacode_html_render-1796988930686612895-11",
+      name: "mcp_stratacode_html_render",
       kind: "other",
       title: "Render HTML",
       status: "pending",
       rawInput: { path: "/tmp/demo.html", height: 720, title: "Demo" },
       _meta: {
-        fx: { toolCall: { internal: false, mcp: { server: "t3-code", tool: "html_render" } } },
+        fx: { toolCall: { internal: false, mcp: { server: "stratacode", tool: "html_render" } } },
       },
     } as EffectAcpSchema.SessionNotification["update"]);
 
     expect(extractMcpToolCallIdentity(toolCall)).toEqual({
-      server: "t3-code",
+      server: "stratacode",
       tool: "html_render",
     });
   });
 
-  it("unwraps fx tool_call proxy calls to the T3 tool they run", () => {
+  it("unwraps fx tool_call proxy calls to the Stratacode tool they run", () => {
     // Captured from fx 0.0.20 when it loads T3's tools lazily through tool_search.
     const toolCall = toolCallFromUpdate({
       sessionUpdate: "tool_call",
-      toolCallId: "mcp_t3-code_tool_call-1796988930686612895-11",
-      name: "mcp_t3-code_tool_call",
+      toolCallId: "mcp_stratacode_tool_call-1796988930686612895-11",
+      name: "mcp_stratacode_tool_call",
       kind: "other",
       title: "tool_call",
       status: "pending",
@@ -1385,12 +1385,12 @@ describe("extractMcpToolCallIdentity", () => {
         name: "html_render",
       },
       _meta: {
-        fx: { toolCall: { internal: false, mcp: { server: "t3-code", tool: "tool_call" } } },
+        fx: { toolCall: { internal: false, mcp: { server: "stratacode", tool: "tool_call" } } },
       },
     } as EffectAcpSchema.SessionNotification["update"]);
 
     expect(extractMcpToolCallIdentity(toolCall)).toEqual({
-      server: "t3-code",
+      server: "stratacode",
       tool: "html_render",
       input: { height: 109, title: "Counter Demo 2", path: "/tmp/demo2.html" },
     });
@@ -1418,7 +1418,7 @@ describe("extractMcpToolCallIdentity", () => {
     });
   });
 
-  it("recovers T3 identity from acp-mcp-call fallback commands", () => {
+  it("recovers Stratacode identity from acp-mcp-call fallback commands", () => {
     const toolCall = toolCallFromUpdate({
       sessionUpdate: "tool_call",
       toolCallId: "exec-1",
@@ -1427,13 +1427,13 @@ describe("extractMcpToolCallIdentity", () => {
       status: "in_progress",
     });
 
-    const call = '"$T3_ACP_MCP_NODE" acp-mcp-call';
+    const call = '"$STRATACODE_ACP_MCP_NODE" acp-mcp-call';
     const page = { path: "/tmp/p.html" };
-    const render = { server: "t3-code", tool: "html_render" };
+    const render = { server: "stratacode", tool: "html_render" };
     const rows: ReadonlyArray<readonly [string, unknown]> = [
       [
         '/usr/bin/node /srv/t3/bin.ts acp-mcp-call delegate_task {"task":"x"}',
-        { server: "t3-code", tool: "delegate_task", input: { task: "x" } },
+        { server: "stratacode", tool: "delegate_task", input: { task: "x" } },
       ],
       [`${call} html_render - <<'EOF'\n{"path":"/tmp/p.html"}\nEOF`, { ...render, input: page }],
       [
@@ -1451,7 +1451,7 @@ describe("extractMcpToolCallIdentity", () => {
       ],
       [
         `${call} orchestrator_capabilities '{}'\n${call} html_render '{}'`,
-        { server: "t3-code", tool: "orchestrator_capabilities", input: {} },
+        { server: "stratacode", tool: "orchestrator_capabilities", input: {} },
       ],
       [
         `cat > p.html <<'END-HTML'\n<p>hi</p>\nEND-HTML\n${call} html_render '{"path":"p.html"}'`,
@@ -1479,13 +1479,13 @@ describe("extractMcpToolCallIdentity", () => {
     }
   });
 
-  it("recovers T3 identity from pi-acp title-only fallback execs", () => {
+  it("recovers Stratacode identity from pi-acp title-only fallback execs", () => {
     const toolCall = toolCallFromUpdate({
       sessionUpdate: "tool_call",
       toolCallId: "call_JdxnvzjHHrbvyASTLVekLYWV|fc_08f5a805a7159aa6016a7ec4afad548191",
       kind: "execute",
       title:
-        '"$T3_ACP_MCP_NODE" "$T3_ACP_MCP_ENTRYPOINT" acp-mcp-call orchestrator_capabilities \'{}\'',
+        '"$STRATACODE_ACP_MCP_NODE" "$STRATACODE_ACP_MCP_ENTRYPOINT" acp-mcp-call orchestrator_capabilities \'{}\'',
       status: "in_progress",
       rawInput: null,
       content: [
@@ -1498,20 +1498,20 @@ describe("extractMcpToolCallIdentity", () => {
 
     expect(toolCall.title).toBe("Ran command");
     expect(extractMcpToolCallIdentity(toolCall)).toEqual({
-      server: "t3-code",
+      server: "stratacode",
       tool: "orchestrator_capabilities",
       input: {},
     });
   });
 
-  it("recovers T3 identity across the registry agents' naming conventions", () => {
+  it("recovers Stratacode identity across the registry agents' naming conventions", () => {
     for (const title of [
-      "t3-code___delegate_task",
-      "t3-code-delegate_task",
+      "stratacode___delegate_task",
+      "stratacode-delegate_task",
       'mcp__t3_code__delegate_task: {"mode":"async"}',
-      't3-code__delegate_task: {"mode":"async"}',
-      "delegate_task_t3-code",
-      "t3-code/delegate_task",
+      'stratacode__delegate_task: {"mode":"async"}',
+      "delegate_task_stratacode",
+      "stratacode/delegate_task",
       "delegate_task",
       'delegate_task: {"mode":"async"}',
       // Kimi retitles with partial JSON and middle-truncates args over 50 characters.
@@ -1519,8 +1519,8 @@ describe("extractMcpToolCallIdentity", () => {
       'delegate_task: {"mode":"async","task":"Ru...cho child-result-42\'"}',
       // Antigravity: "Running <tool>" before agy 1.5.8, "Run mcp_<server>_<tool>" since, "?" on prompts.
       "Running delegate_task",
-      "Run mcp_t3-code_delegate_task",
-      "Run mcp_t3-code_delegate_task?",
+      "Run mcp_stratacode_delegate_task",
+      "Run mcp_stratacode_delegate_task?",
     ]) {
       const toolCall = toolCallFromUpdate({
         sessionUpdate: "tool_call",
@@ -1530,13 +1530,13 @@ describe("extractMcpToolCallIdentity", () => {
         status: "pending",
       });
       expect(extractMcpToolCallIdentity(toolCall), title).toEqual({
-        server: "t3-code",
+        server: "stratacode",
         tool: "delegate_task",
       });
     }
   });
 
-  it("unwraps T3 tool_call proxy invocations to the target tool and arguments", () => {
+  it("unwraps Stratacode tool_call proxy invocations to the target tool and arguments", () => {
     const htmlArgs = { title: "Chart", html: "<p>hi</p>", height: 320 };
     expect(
       extractMcpToolCallIdentity(
@@ -1544,13 +1544,13 @@ describe("extractMcpToolCallIdentity", () => {
           sessionUpdate: "tool_call",
           toolCallId: "proxy-1",
           kind: "other",
-          title: "Run mcp_t3-code_tool_call",
+          title: "Run mcp_stratacode_tool_call",
           status: "pending",
           rawInput: { name: "html_render", arguments: htmlArgs },
         }),
       ),
     ).toEqual({
-      server: "t3-code",
+      server: "stratacode",
       tool: "html_render",
       input: htmlArgs,
     });
@@ -1564,16 +1564,16 @@ describe("extractMcpToolCallIdentity", () => {
           title: "Running tool_call",
           status: "pending",
           rawInput: {
-            server: "t3-code",
+            server: "stratacode",
             tool: "tool_call",
-            arguments: { name: "t3_thread_read", arguments: { threadId: "thread-1" } },
+            arguments: { name: "strata_thread_read", arguments: { threadId: "thread-1" } },
           },
           _meta: { is_mcp_tool_call: true },
         }),
       ),
     ).toEqual({
-      server: "t3-code",
-      tool: "t3_thread_read",
+      server: "stratacode",
+      tool: "strata_thread_read",
       input: { threadId: "thread-1" },
     });
 
@@ -1584,16 +1584,16 @@ describe("extractMcpToolCallIdentity", () => {
           sessionUpdate: "tool_call_update",
           toolCallId: "toolu_015qVT6pRqPiJ5Q9ajFsmvjB",
           kind: "other",
-          title: "t3-code__tool_call",
+          title: "stratacode__tool_call",
           rawInput: {
             variant: "UseTool",
-            tool_name: "t3-code__tool_call",
+            tool_name: "stratacode__tool_call",
             tool_input: { name: "html_render", arguments: htmlArgs },
           },
         }),
       ),
     ).toEqual({
-      server: "t3-code",
+      server: "stratacode",
       tool: "html_render",
       input: htmlArgs,
     });
@@ -1613,17 +1613,17 @@ describe("extractMcpToolCallIdentity", () => {
     ).toBeUndefined();
   });
 
-  it("recovers T3 identity from Kiro's @-scoped titles", () => {
-    for (const tool of ["html_render", "t3_thread_read", "delegate_task"]) {
+  it("recovers Stratacode identity from Kiro's @-scoped titles", () => {
+    for (const tool of ["html_render", "strata_thread_read", "delegate_task"]) {
       const toolCall = toolCallFromUpdate({
         sessionUpdate: "tool_call",
         toolCallId: "kiro-1",
         kind: "other",
-        title: `@t3-code/${tool}`,
+        title: `@stratacode/${tool}`,
         status: "pending",
-        rawInput: { tool_id: `t3-code::${tool}`, arguments: { threadId: "thread-1" } },
+        rawInput: { tool_id: `stratacode::${tool}`, arguments: { threadId: "thread-1" } },
       });
-      expect(extractMcpToolCallIdentity(toolCall), tool).toEqual({ server: "t3-code", tool });
+      expect(extractMcpToolCallIdentity(toolCall), tool).toEqual({ server: "stratacode", tool });
     }
   });
 
@@ -1660,7 +1660,7 @@ describe("extractMcpToolCallIdentity", () => {
     ).toBeUndefined();
   });
 
-  it("unwraps T3 tool_call when Antigravity routes it through call_mcp_tool", () => {
+  it("unwraps Stratacode tool_call when Antigravity routes it through call_mcp_tool", () => {
     const toolCall = toolCallFromUpdate({
       sessionUpdate: "tool_call",
       toolCallId: "call-mcp-proxy-1",
@@ -1668,7 +1668,7 @@ describe("extractMcpToolCallIdentity", () => {
       title: "MCP Tool tool_call",
       status: "completed",
       rawInput: {
-        ServerName: "t3-code",
+        ServerName: "stratacode",
         ToolName: "tool_call",
         Arguments: {
           name: "html_render",
@@ -1678,7 +1678,7 @@ describe("extractMcpToolCallIdentity", () => {
     });
 
     expect(extractMcpToolCallIdentity(toolCall)).toEqual({
-      server: "t3-code",
+      server: "stratacode",
       tool: "html_render",
       input: { title: "Chart", html: "<p>hi</p>", height: 240 },
     });

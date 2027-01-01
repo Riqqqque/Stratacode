@@ -20,7 +20,7 @@ describe("buildCodexAdditionalContext", () => {
               localAstraWorkers,
             },
           );
-          const route = ctx.t3_code_worker_routing?.value;
+          const route = ctx.stratacode_worker_routing?.value;
           if (!localAstraWorkers || model !== "gpt-6.3-astra") {
             NodeAssert.equal(route, undefined);
             continue;
@@ -91,17 +91,17 @@ it("retains routing, privacy and tool availability in every Codex configuration"
               "orchestrator_capabilities",
               "delegate_task",
               "task_cancel",
-              "t3_thread_launch",
-              "t3_thread_send",
-              "t3_thread_read",
-              "t3_thread_handoff",
-              "t3_environment_link",
+              "strata_thread_launch",
+              "strata_thread_send",
+              "strata_thread_read",
+              "strata_thread_handoff",
+              "strata_environment_link",
               "request_secret",
               "never chat",
               "schedule_task",
               "without executing",
-              "t3_mcp_server_update",
-              "t3_theme_set",
+              "strata_mcp_server_update",
+              "strata_theme_set",
               "html_preview",
               "html_render",
               "link_pull_request",
@@ -114,11 +114,11 @@ it("retains routing, privacy and tool availability in every Codex configuration"
               NodeAssert.ok(text.includes(name), name);
             NodeAssert.equal(text.includes("device_open"), device);
             NodeAssert.equal(text.includes("preview_open"), browser);
-            NodeAssert.equal(text.includes("t3_brave"), browser);
+            NodeAssert.equal(text.includes("strata_brave"), browser);
             NodeAssert.ok(!text.includes("preview_* exclusively"));
             NodeAssert.equal(text.includes("spawn_agent"), nativeSubagents);
-            NodeAssert.equal(text.includes("t3_widget_set"), homeWidgets);
-            NodeAssert.equal(text.includes("t3_feedback"), agentFeedback !== "off");
+            NodeAssert.equal(text.includes("strata_widget_set"), homeWidgets);
+            NodeAssert.equal(text.includes("strata_feedback"), agentFeedback !== "off");
             cases++;
           }
   NodeAssert.equal(cases, 48);

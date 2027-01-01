@@ -71,7 +71,7 @@ function recoveryHint(error: RelayProtectedError): string {
     case "RelayEnvironmentLinkLimitExceededError":
       return "Unlink an unused environment in Remote access, then restart Stratacode on this machine.";
     case "RelayAuthInvalidError":
-      return "Run `t3 connect login` to check this machine's authorization. If the stored credential was revoked, sign out with `t3 connect logout`, then run `t3 connect` again. Restart Stratacode after signing in.";
+      return "Run `stratacode connect login` to check this machine's authorization. If the stored credential was revoked, sign out with `stratacode connect logout`, then run `stratacode connect` again. Restart Stratacode after signing in.";
     case "RelayEnvironmentLinkProofInvalidError":
       if (error.reason === "environment_key_mismatch") {
         return "Remote access already has this environment linked with a different key. Unlink it in Remote access, then restart Stratacode on this machine.";

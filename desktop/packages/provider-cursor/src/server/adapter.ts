@@ -119,7 +119,7 @@ export function cursorRuntimeAgentPolicy(
   };
 }
 
-const T3_MCP_SERVER = "t3-code";
+const T3_MCP_SERVER = "stratacode";
 
 export function cursorMcpServers(
   session: McpProviderSession.McpProviderSessionConfig | undefined,
@@ -295,7 +295,7 @@ function cursorBlockedMcpServersNotice(servers: ReadonlyArray<string>): string {
   return [
     ...(servers.includes(T3_MCP_SERVER)
       ? [
-          "Your Grok Build team's MCP policy blocks Stratacode's MCP server, so Grok Build runs in this thread without Stratacode tools such as delegation, thread tools, and device control. A Grok Build team admin can allow the t3-code server.",
+          "Your Grok Build team's MCP policy blocks Stratacode's MCP server, so Grok Build runs in this thread without Stratacode tools such as delegation, thread tools, and device control. A Grok Build team admin can allow the stratacode server.",
         ]
       : []),
     ...(others.length === 0
@@ -952,7 +952,7 @@ interface ActiveCursorTurn {
 type CursorTurnUsage = NonNullable<Extract<InteractionUpdate, { type: "turn-ended" }>["usage"]>;
 
 const CURSOR_BACKGROUND_WAIT_INSTRUCTIONS =
-  'To wait for a background shell you started (tests, a build), call `t3_background_wait` with `taskIds: ["<shellId or pid>"]` (as strings) before you end your turn. It returns at once, and T3 wakes you when the shell exits. If it ends only after the user acts, such as approving a sign-in link you sent, also pass `needsUserAction: true`. Do not mark work you leave running, or PRs.';
+  'To wait for a background shell you started (tests, a build), call `strata_background_wait` with `taskIds: ["<shellId or pid>"]` (as strings) before you end your turn. It returns at once, and Stratacode wakes you when the shell exits. If it ends only after the user acts, such as approving a sign-in link you sent, also pass `needsUserAction: true`. Do not mark work you leave running, or PRs.';
 
 const BACKGROUND_SHELL_DETAIL_COMMAND_MAX_LENGTH = 200;
 

@@ -43,14 +43,14 @@ describe("/compete", () => {
     expect(prompt).toContain("assigned worktree");
     expect(prompt).toContain("exact checks");
     expect(prompt).toMatch(/Fix the parser\nKeep the format\.$/u);
-    expect(prompt).not.toContain("t3_thread_read");
+    expect(prompt).not.toContain("strata_thread_read");
     const review = competitionReview([first, second]);
     expect(review?.selection).toBe(first.selection);
     expect(review?.threadId).toBe(first.threadId);
     expect(review?.text).toContain("Candidate 2 thread second");
     expect(review?.text).not.toContain("thread first");
-    expect(review?.text).toContain("t3_thread_wait");
-    expect(review?.text).toContain("t3_thread_read");
+    expect(review?.text).toContain("strata_thread_wait");
+    expect(review?.text).toContain("strata_thread_read");
     expect(review?.text).toContain("provisional or inconclusive");
   });
 

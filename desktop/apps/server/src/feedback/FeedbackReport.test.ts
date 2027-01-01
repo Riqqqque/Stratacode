@@ -18,22 +18,22 @@ const listedPaths = (command: Command.Command.Any, prefix: string): ReadonlyArra
 };
 
 describe("resolveFeedbackSubject", () => {
-  it.effect("keeps every listed t3 command as the subject", () =>
+  it.effect("keeps every listed stratacode command as the subject", () =>
     Effect.gen(function* () {
       const paths = listedPaths(yield* makeCli({ cloudEnabled: true }), "");
-      expect(paths).toContain("t3 thread send");
+      expect(paths).toContain("stratacode thread send");
       expect(paths.filter((path) => resolveFeedbackSubject(path, []) !== path)).toEqual([]);
     }),
   );
 
-  it("resolves an unlisted T3 tool under single- or double-underscore prefixes", () => {
-    const tools = ["t3_feedback", "tool_search", "tool_call"];
+  it("resolves an unlisted Stratacode tool under single- or double-underscore prefixes", () => {
+    const tools = ["strata_feedback", "tool_search", "tool_call"];
     for (const [name, subject] of [
-      ["mcp_t3-code_tool_search", "tool_search"],
-      ["t3-code_t3_feedback", "t3_feedback"],
-      ["t3-code-direct.tool_call", "tool_call"],
-      ["mcp_t3-code_not_a_tool", "general"],
-      ["t3-code-thread_1_not_a_tool", "general"],
+      ["mcp_stratacode_tool_search", "tool_search"],
+      ["stratacode_strata_feedback", "strata_feedback"],
+      ["stratacode-direct.tool_call", "tool_call"],
+      ["mcp_stratacode_not_a_tool", "general"],
+      ["stratacode-thread_1_not_a_tool", "general"],
     ] as const) {
       expect(resolveFeedbackSubject(name, tools), name).toBe(subject);
     }

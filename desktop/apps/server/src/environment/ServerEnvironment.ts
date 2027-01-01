@@ -329,7 +329,8 @@ export const make = Effect.gen(function* () {
       shellThreadFamilies: true,
       shellOlderSettled: true,
       htmlPreviewTheme: true,
-      agentFeedback: true,
+      // Reports travel with analytics, which this build does not send.
+      agentFeedback: false,
       wsAckWindow: MAX_SOCKET_ACK_WINDOW,
     },
   };

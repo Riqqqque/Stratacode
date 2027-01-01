@@ -50,7 +50,7 @@ export const T3ProjectFileScript = Schema.Struct({
   stopOnSettle: Schema.optionalKey(
     Schema.Boolean.annotate({
       description:
-        "When true, T3 stops this action's terminal and child processes when its thread settles.",
+        "When true, Stratacode stops this action's terminal and child processes when its thread settles.",
     }),
   ),
   async: Schema.optionalKey(
@@ -144,14 +144,15 @@ export const T3ProjectFile = Schema.Struct({
   scripts: Schema.optionalKey(
     Schema.Array(T3ProjectFileScript)
       .annotate({
-        description: "Project scripts shared with everyone who opens this repository in Stratacode.",
+        description:
+          "Project scripts shared with everyone who opens this repository in Stratacode.",
       })
       .check(Schema.isMaxLength(T3_PROJECT_FILE_MAX_SCRIPTS)),
   ),
 }).annotate({
-  title: "T3 project file",
+  title: "Stratacode project file",
   description:
-    "Checked-in project configuration for Stratacode (t3.json at the repository root). See https://t3.codes for documentation.",
+    "Checked-in project configuration for Stratacode (t3.json at the repository root). See https://github.com/Riqqqque/Stratacode/wiki for documentation.",
 });
 export type T3ProjectFile = typeof T3ProjectFile.Type;
 

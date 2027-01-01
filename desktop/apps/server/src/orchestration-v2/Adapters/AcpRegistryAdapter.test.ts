@@ -1013,7 +1013,7 @@ describe("AcpRegistryAdapter", () => {
       const http = (authorization: string, exposure: string) => [
         {
           type: "http",
-          name: "t3-code",
+          name: "stratacode",
           url: endpoint,
           headers: [
             { name: "Authorization", value: authorization },
@@ -1023,14 +1023,14 @@ describe("AcpRegistryAdapter", () => {
       ];
       const stdio = (authorization: string, proxy: boolean) => [
         {
-          name: "t3-code",
+          name: "stratacode",
           command: selfInvocation.command,
           args: [...selfInvocationArgs(selfInvocation, ["acp-mcp-bridge"])],
           env: [
             { name: "ELECTRON_RUN_AS_NODE", value: "1" },
-            { name: "T3_ACP_MCP_ENDPOINT", value: endpoint },
-            { name: "T3_ACP_MCP_AUTHORIZATION", value: authorization },
-            ...(proxy ? [{ name: "T3_ACP_MCP_TOOL_EXPOSURE", value: "deferred-proxy" }] : []),
+            { name: "STRATACODE_ACP_MCP_ENDPOINT", value: endpoint },
+            { name: "STRATACODE_ACP_MCP_AUTHORIZATION", value: authorization },
+            ...(proxy ? [{ name: "STRATACODE_ACP_MCP_TOOL_EXPOSURE", value: "deferred-proxy" }] : []),
           ],
         },
       ];
@@ -1038,7 +1038,7 @@ describe("AcpRegistryAdapter", () => {
       const copilot = yield* inspectTransport({ agentId: "github-copilot-cli" });
       assert.deepEqual(copilot.initial.httpMcpServers, http("Bearer opened-token", "deferred"));
       assert.deepEqual(copilot.initial.acpMcpServers, [
-        { type: "acp", name: "t3-code", serverId: "t3-code" },
+        { type: "acp", name: "stratacode", serverId: "stratacode" },
       ]);
       assert.deepEqual(copilot.initial.mcpServers, stdio("Bearer opened-token", false));
       assert.deepEqual(
@@ -1050,9 +1050,9 @@ describe("AcpRegistryAdapter", () => {
         copilot.initial.processEnvironment?.T3CODE_THREAD_ID,
         "thread-acp-registry-mcp-transport",
       );
-      assert.equal(copilot.initial.processEnvironment?.T3_ACP_MCP_ENDPOINT, endpoint);
+      assert.equal(copilot.initial.processEnvironment?.STRATACODE_ACP_MCP_ENDPOINT, endpoint);
       assert.equal(
-        copilot.initial.processEnvironment?.T3_ACP_MCP_AUTHORIZATION,
+        copilot.initial.processEnvironment?.STRATACODE_ACP_MCP_AUTHORIZATION,
         "Bearer opened-token",
       );
 
@@ -2077,7 +2077,7 @@ describe("AcpRegistryAdapter", () => {
                 i.type === "dynamic_tool" &&
                 i.nativeItemRef?.nativeId === "agent-1:session:grandchild:tool:terminal-tool" &&
                 i.threadId === resumedRow?.childThreadId &&
-                i.toolName === "t3-code.orchestrator_capabilities",
+                i.toolName === "stratacode.orchestrator_capabilities",
             ),
         );
         assert.isTrue(yield* reg.harness.session.hasPendingBackgroundWork!);

@@ -1128,7 +1128,7 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
           });
           return added;
         });
-        assert.deepEqual(yield* register("mcp-owned", true), ["t3-code", "reports"]);
+        assert.deepEqual(yield* register("mcp-owned", true), ["stratacode", "reports"]);
         assert.deepEqual(yield* register("mcp-ext", false), []);
 
         const enabled = yield* Ref.make(true);

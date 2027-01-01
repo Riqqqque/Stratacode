@@ -94,7 +94,7 @@ describe("listAgentTools", () => {
 });
 
 describe("resolveAgentTools", () => {
-  it("turns off only the agents' own servers, never one T3 gives them", () => {
+  it("turns off only the agents' own servers, never one Stratacode gives them", () => {
     const off = { ...settings, disabledAgentMcpServers: ["figma", "docs", "tracker", "figma"] };
     const tools = resolveAgentTools(off, projectId);
     expect(tools.disabledAgentMcpServers).toEqual(["figma"]);

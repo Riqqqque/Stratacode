@@ -334,7 +334,7 @@ describe("ScheduledTasksSettings", () => {
           runtimeMode: "approval-required",
           schedule: { type: "fixed_time", timeOfDay: "09:00", catchUp: true },
           prompt: expect.stringContaining(
-            't3_thread_send once with {"threadId":"thread:reports","mode":"queue"}',
+            'strata_thread_send once with {"threadId":"thread:reports","mode":"queue"}',
           ),
         }),
       }),

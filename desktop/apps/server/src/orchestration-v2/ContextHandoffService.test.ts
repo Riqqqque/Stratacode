@@ -203,7 +203,7 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
         "Write a plan",
         replyText,
         reply.text +
-          '\n[Reply plan: t3_thread_read({"threadId":"thread:legacy-context","environmentId":"local","itemId":"turn-item:long-reply"})]',
+          '\n[Reply plan: strata_thread_read({"threadId":"thread:legacy-context","environmentId":"local","itemId":"turn-item:long-reply"})]',
       ];
       assert.deepEqual(
         handoff.history?.messages.map((message) => message.text),
@@ -283,7 +283,7 @@ it.layer(layerTest)("ContextHandoffService token cap", (it) => {
         });
         const expected = [
           followUp.text +
-            `\n[Thread ${contextId}: t3_thread_read({"threadId":"${attachedThreadId}","environmentId":"env-remote"})]`,
+            `\n[Thread ${contextId}: strata_thread_read({"threadId":"${attachedThreadId}","environmentId":"env-remote"})]`,
         ];
         assert.deepEqual(
           handoff.history?.messages.map((message) => message.text),
@@ -337,7 +337,7 @@ it.effect("caps the side chat context block without summarizing discarded parent
     assert.isTrue(context.isWellFormed());
     assert.isTrue(
       context.endsWith(
-        `Use t3_thread_read on thread ${parentThreadId} to see the main thread's live state.`,
+        `Use strata_thread_read on thread ${parentThreadId} to see the main thread's live state.`,
       ),
     );
 

@@ -959,7 +959,7 @@ describe("AcpAdapter", () => {
 
         const cmd = yield* runTurn("/compact");
         assert.isTrue(cmd.prompt.startsWith("/compact"));
-        assert.notInclude(cmd.prompt, "<t3_code_instructions>");
+        assert.notInclude(cmd.prompt, "<stratacode_instructions>");
         assert.equal(cmd.textBlockCount, 1);
 
         const wsCmd = yield* runTurn("  /repro-skill");
@@ -2019,7 +2019,7 @@ describe("AcpAdapter", () => {
           (i) =>
             i.threadId === task?.childThreadId &&
             i.type === "dynamic_tool" &&
-            i.toolName === "t3-code.task_status",
+            i.toolName === "stratacode.task_status",
         ),
       );
       for (const tid of [acp.threadId, task?.childThreadId]) {
@@ -2407,8 +2407,8 @@ describe("AcpAdapter", () => {
         assert.deepEqual(
           (acp.controller().attachedInput().mcpServers ?? []).map((s) => s.name),
           includeUnbridgedHttp
-            ? ["t3-code", "linear", "local", "sentry", "notes"]
-            : ["t3-code", "local", "notes"],
+            ? ["stratacode", "linear", "local", "sentry", "notes"]
+            : ["stratacode", "local", "notes"],
         );
         assert.deepEqual(
           acp
@@ -2641,9 +2641,9 @@ describe("AcpAdapter", () => {
                 rawInput: { variant: "WebFetch", url: "https://t3.codes" },
                 rawOutput: {
                   type: "WebFetch",
-                  Content: { url: "https://t3.codes", content: "T3 Code page" },
+                  Content: { url: "https://t3.codes", content: "Stratacode page" },
                 },
-                content: [{ type: "content", content: { type: "text", text: "T3 Code page" } }],
+                content: [{ type: "content", content: { type: "text", text: "Stratacode page" } }],
               }),
               u.done("antigravity-shell", {
                 title: "run_command",
@@ -2845,7 +2845,7 @@ describe("AcpAdapter", () => {
         (c) => c.type === "web_search" && c.nativeItemRef?.nativeId?.endsWith("grok-web-fetch"),
       );
       assert.deepEqual(fetchItem?.type === "web_search" ? fetchItem.results : null, [
-        { url: "https://t3.codes", snippet: "T3 Code page" },
+        { url: "https://t3.codes", snippet: "Stratacode page" },
       ]);
       assert.equal(fetchItem?.title, "Fetch: https://t3.codes");
 
@@ -2930,43 +2930,45 @@ describe("AcpAdapter", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
-  it.effect("strips T3 instructions from a replayed long prompt before the display limit", () =>
-    Effect.gen(function* () {
-      const prompt = `Summarize this log.\n${"x".repeat(70_000)}`;
-      const acp = yield* openAcpHarness({
-        initialNativeThreadId: "persisted-session",
-        runtime: {
-          sessionId: "persisted-session",
-          // agy 1.6 replays T3's whole prompt envelope as one user_message_chunk on session/load.
-          onStart: Effect.fn("longReplay.onStart")(function* (ctrl) {
-            const target = ctrl.attachedInput().resumeSessionId ?? "fresh";
-            const envelope = t3AcpPromptWithInstructions({
-              prompt,
-              state: {
-                interactionMode: "default",
-                hasT3Mcp: false,
-                hasDeviceTools: false,
-                hasBrowserTools: false,
-              },
-            });
-            yield* ctrl.emitSessionUpdate(u.user(envelope), target, { isReplay: true });
-            yield* ctrl.emitSessionUpdate(u.msg("three", "step-1"), target, { isReplay: true });
-            return acpStartResult(target);
-          }),
-          onResumeSession: (id) => Effect.succeed(acpStartResult(id)),
-        },
-      });
-      const loaded = yield* acp.harness.session.readThreadSnapshot({
-        providerThread: acp.thread.currentProviderThread(),
-      });
-      assert.deepEqual(
-        loaded.messages.map((m) => `${m.role}:${m.text}`),
-        [`user:${prompt.slice(0, 65_536)}`, "assistant:three"],
-      );
-    }).pipe(Effect.provide(layerTest)),
+  it.effect(
+    "strips Stratacode instructions from a replayed long prompt before the display limit",
+    () =>
+      Effect.gen(function* () {
+        const prompt = `Summarize this log.\n${"x".repeat(70_000)}`;
+        const acp = yield* openAcpHarness({
+          initialNativeThreadId: "persisted-session",
+          runtime: {
+            sessionId: "persisted-session",
+            // agy 1.6 replays T3's whole prompt envelope as one user_message_chunk on session/load.
+            onStart: Effect.fn("longReplay.onStart")(function* (ctrl) {
+              const target = ctrl.attachedInput().resumeSessionId ?? "fresh";
+              const envelope = t3AcpPromptWithInstructions({
+                prompt,
+                state: {
+                  interactionMode: "default",
+                  hasT3Mcp: false,
+                  hasDeviceTools: false,
+                  hasBrowserTools: false,
+                },
+              });
+              yield* ctrl.emitSessionUpdate(u.user(envelope), target, { isReplay: true });
+              yield* ctrl.emitSessionUpdate(u.msg("three", "step-1"), target, { isReplay: true });
+              return acpStartResult(target);
+            }),
+            onResumeSession: (id) => Effect.succeed(acpStartResult(id)),
+          },
+        });
+        const loaded = yield* acp.harness.session.readThreadSnapshot({
+          providerThread: acp.thread.currentProviderThread(),
+        });
+        assert.deepEqual(
+          loaded.messages.map((m) => `${m.role}:${m.text}`),
+          [`user:${prompt.slice(0, 65_536)}`, "assistant:three"],
+        );
+      }).pipe(Effect.provide(layerTest)),
   );
 
-  it.effect("unwraps long T3 prompts replayed in chunks and echoed live", () =>
+  it.effect("unwraps long Stratacode prompts replayed in chunks and echoed live", () =>
     Effect.gen(function* () {
       const state = {
         interactionMode: "default",
@@ -3664,7 +3666,7 @@ describe("AcpAdapter", () => {
       assert.equal(forked.forkedFrom?.providerThreadId, sourceProviderThread.id);
       assert.deepEqual(forkActivation?.mcpServers, [
         {
-          name: "t3-code",
+          name: "stratacode",
           command: process.execPath,
           args: [
             process.argv[1] === undefined ? "t3" : NodePath.resolve(process.argv[1]),
@@ -3672,8 +3674,8 @@ describe("AcpAdapter", () => {
           ],
           env: [
             { name: "ELECTRON_RUN_AS_NODE", value: "1" },
-            { name: "T3_ACP_MCP_ENDPOINT", value: "http://127.0.0.1:43123/mcp" },
-            { name: "T3_ACP_MCP_AUTHORIZATION", value: "Bearer target-thread-token" },
+            { name: "STRATACODE_ACP_MCP_ENDPOINT", value: "http://127.0.0.1:43123/mcp" },
+            { name: "STRATACODE_ACP_MCP_AUTHORIZATION", value: "Bearer target-thread-token" },
           ],
         },
       ]);
@@ -3692,14 +3694,14 @@ describe("AcpAdapter", () => {
       assert.equal(
         yield* runEnvTerminal(
           "mock-child-session-without-credential-scope",
-          "process.stdout.write(process.env.T3_ACP_MCP_AUTHORIZATION ?? '')",
+          "process.stdout.write(process.env.STRATACODE_ACP_MCP_AUTHORIZATION ?? '')",
         ),
         "",
       );
       assert.equal(
         yield* runEnvTerminal(
           `${SESSION_ID}-fork`,
-          "process.stdout.write(`${process.env.T3CODE_THREAD_ID ?? ''}\n${process.env.T3_ACP_MCP_AUTHORIZATION ?? ''}`)",
+          "process.stdout.write(`${process.env.T3CODE_THREAD_ID ?? ''}\n${process.env.STRATACODE_ACP_MCP_AUTHORIZATION ?? ''}`)",
         ),
         "thread-acp-native-fork-target\nBearer target-thread-token",
       );
@@ -3753,7 +3755,7 @@ describe("AcpAdapter", () => {
         flavor: { interruptPromptOnCancel: true },
         runtime: {
           onPrompt: Effect.fn("sseStop.onPrompt")(function* (_p, _o, ctrl) {
-            const conn = yield* ctrl.mcpConnect({ serverId: "t3-code" });
+            const conn = yield* ctrl.mcpConnect({ serverId: "stratacode" });
             yield* ctrl
               .mcpMessage({
                 connectionId: conn.connectionId,
@@ -4016,7 +4018,7 @@ describe("AcpAdapter", () => {
       });
       assert.isString(rolledBack.providerThread.nativeThreadRef?.nativeId);
       assert.equal(
-        acp.runtimeInputs[1]?.processEnvironment?.T3_ACP_MCP_AUTHORIZATION,
+        acp.runtimeInputs[1]?.processEnvironment?.STRATACODE_ACP_MCP_AUTHORIZATION,
         "Bearer rollback-target-token",
       );
       assert.equal(
@@ -4026,7 +4028,7 @@ describe("AcpAdapter", () => {
       const mcp = acp.runtimeInputs[1]?.mcpServers?.[0];
       assert.equal(
         (mcp !== undefined && "env" in mcp && Array.isArray(mcp.env) ? mcp.env : undefined)?.find(
-          (v) => v.name === "T3_ACP_MCP_AUTHORIZATION",
+          (v) => v.name === "STRATACODE_ACP_MCP_AUTHORIZATION",
         )?.value,
         "Bearer rollback-target-token",
       );
@@ -5307,7 +5309,7 @@ describe("AcpAdapter", () => {
       assert.equal(lookups, 2);
       assert.deepEqual(
         opened.runtimeInputs[0]?.mcpServers?.flatMap((server) =>
-          "command" in server && server.name !== "t3-code" ? [server.command] : [],
+          "command" in server && server.name !== "stratacode" ? [server.command] : [],
         ),
         ["/resolved/srv1-bin", "missing-bin"],
       );
@@ -5317,7 +5319,7 @@ describe("AcpAdapter", () => {
         command: process.execPath,
         args: [
           "-e",
-          "process.stdout.write(`${process.env.T3CODE_THREAD_ID}|${process.env.T3_ACP_MCP_AUTHORIZATION}`)",
+          "process.stdout.write(`${process.env.T3CODE_THREAD_ID}|${process.env.STRATACODE_ACP_MCP_AUTHORIZATION}`)",
         ],
       });
       yield* controller.terminalWaitForExit({

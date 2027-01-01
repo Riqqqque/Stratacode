@@ -171,7 +171,7 @@ const evaluate = async (url: string, evaluation: Evaluation): Promise<ReadonlyAr
     const current = evaluating.getStore();
     if (current === undefined || !current.open) {
       throw new Error(
-        "T3.workflow was called after its file finished loading. Call it at the top of the file.",
+        "Stratacode.workflow was called after its file finished loading. Call it at the top of the file.",
       );
     }
     const definition = api.workflow(...input);
@@ -179,6 +179,8 @@ const evaluate = async (url: string, evaluation: Evaluation): Promise<ReadonlyAr
     return definition;
   }) as typeof api.workflow;
   Object.assign(globalThis, {
+    Stratacode: { ...t3, workflow },
+    // The name before 0.5.18, for workflow files already written.
     T3: { ...t3, workflow },
     Effect: effect,
     Schema: schema,
@@ -212,7 +214,7 @@ const evaluate = async (url: string, evaluation: Evaluation): Promise<ReadonlyAr
           : undefined;
   if (listed === undefined) {
     throw new Error(
-      "The default export is not a workflow or a list of them. Call T3.workflow(…), or export what it returned.",
+      "The default export is not a workflow or a list of them. Call Stratacode.workflow(…), or export what it returned.",
     );
   }
   return [...new Set([...evaluation.registered, ...listed])];
@@ -256,7 +258,8 @@ export const loadDefinitions = Effect.fn("WorkflowRuntime.loadDefinitions")(func
   if (!definitions.every(isDefinition)) {
     return yield* new WorkflowDefinitionsLoadError({
       module,
-      cause: "Something it exports is not a workflow. Export only what `T3.workflow` returned.",
+      cause:
+        "Something it exports is not a workflow. Export only what `Stratacode.workflow` returned.",
     });
   }
   return definitions;

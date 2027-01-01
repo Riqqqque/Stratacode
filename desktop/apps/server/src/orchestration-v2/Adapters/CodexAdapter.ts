@@ -1034,7 +1034,7 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapter.buildCodexTurnS
     const workspaceContext =
       workspaceInstructions === ""
         ? undefined
-        : { t3_code_workspace: { kind: "application" as const, value: workspaceInstructions } };
+        : { stratacode_workspace: { kind: "application" as const, value: workspaceInstructions } };
     const additionalContext =
       t3Context === undefined &&
       workspaceContext === undefined &&
@@ -1775,10 +1775,10 @@ const CODEX_LATE_BACKGROUND_COMPACTION_CONFIG = {
 
 // request_secret can wait an hour; keep Codex's MCP timeout above that.
 const CODEX_T3_MCP_TOOL_TIMEOUT_SEC = 65 * 60;
-const CODEX_T3_MCP_SERVER = "t3-code";
+const CODEX_T3_MCP_SERVER = "stratacode";
 // Holds T3 tools Codex must call directly, never from Code Mode. Calls arrive as
-// `t3-code-direct.<tool>`; t3McpToolPresentation.ts must keep resolving that form.
-const CODEX_T3_DIRECT_MCP_SERVER = "t3-code-direct";
+// `stratacode-direct.<tool>`; t3McpToolPresentation.ts must keep resolving that form.
+const CODEX_T3_DIRECT_MCP_SERVER = "stratacode-direct";
 // The names this adapter registers T3's MCP server under, and so the ones Codex gives for it.
 const CODEX_T3_MCP_SERVERS: ReadonlySet<string> = new Set([
   CODEX_T3_MCP_SERVER,

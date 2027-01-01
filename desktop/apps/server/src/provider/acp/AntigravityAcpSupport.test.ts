@@ -121,7 +121,7 @@ describe("Antigravity session _meta", () => {
         ? { agentCapabilities: { _meta: { antigravity: { systemPrompt: { append: true } } } } }
         : {}),
     });
-    const eager = ["t3-code"];
+    const eager = ["stratacode"];
     expect(antigravitySessionMeta(initialize(), undefined, eager)).toBeUndefined();
     expect(antigravitySessionMeta(initialize("1.5.25"), undefined, eager)).toBeUndefined();
     expect(antigravitySessionMeta(initialize("1.5.25", true), "<x/>", eager)).toEqual({
@@ -129,10 +129,10 @@ describe("Antigravity session _meta", () => {
     });
     expect(antigravitySessionMeta(initialize("1.5.26"))).toBeUndefined();
     expect(antigravitySessionMeta(initialize("1.5.26"), undefined, eager)).toEqual({
-      antigravity: { eagerMcpServers: ["t3-code"] },
+      antigravity: { eagerMcpServers: ["stratacode"] },
     });
     expect(antigravitySessionMeta(initialize("1.5.30", true), "<x/>", eager)).toEqual({
-      antigravity: { systemPrompt: { append: "<x/>" }, eagerMcpServers: ["t3-code"] },
+      antigravity: { systemPrompt: { append: "<x/>" }, eagerMcpServers: ["stratacode"] },
     });
   });
 });
@@ -183,7 +183,7 @@ describe("Antigravity Auto", () => {
   );
 
   it.each(["auto", "auto-accept-edits"] as const)(
-    "runs only server-qualified T3 MCP calls unasked in %s",
+    "runs only server-qualified Stratacode MCP calls unasked in %s",
     (runtimeMode) => {
       const policy = { runtimeMode, cwd: "/workspace" };
       const request = (
@@ -195,12 +195,12 @@ describe("Antigravity Auto", () => {
         options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
       });
       for (const t3Call of [
-        request("Run mcp_t3-code_t3_thread_list?"),
-        request("Run mcp_t3-code_tool_search?"),
-        request("Run mcp_t3-code_tool_call?", { name: "preview_status", arguments: {} }),
-        request("MCP Tool delegate_task", { ServerName: "t3-code", ToolName: "delegate_task" }),
+        request("Run mcp_stratacode_strata_thread_list?"),
+        request("Run mcp_stratacode_tool_search?"),
+        request("Run mcp_stratacode_tool_call?", { name: "preview_status", arguments: {} }),
+        request("MCP Tool delegate_task", { ServerName: "stratacode", ToolName: "delegate_task" }),
         request("MCP Tool tool_call", {
-          ServerName: "t3-code",
+          ServerName: "stratacode",
           ToolName: "tool_call",
           Arguments: { name: "preview_status", arguments: {} },
         }),
@@ -220,29 +220,29 @@ describe("Antigravity Auto", () => {
         // Names no server, so another MCP server's tool of the same name looks identical.
         request("Running preview_status"),
         request("Running tool_call"),
-        request("Run mcp_t3-code_tool_call?"),
-        request("Run mcp_t3-code_tool_call?", { name: "tool_call", arguments: {} }),
-        request("Run mcp_t3-code_tool_call?", { name: "tool_search", arguments: {} }),
-        request("Run mcp_t3-code_tool_call?", { name: "unknown_tool", arguments: {} }),
+        request("Run mcp_stratacode_tool_call?"),
+        request("Run mcp_stratacode_tool_call?", { name: "tool_call", arguments: {} }),
+        request("Run mcp_stratacode_tool_call?", { name: "tool_search", arguments: {} }),
+        request("Run mcp_stratacode_tool_call?", { name: "unknown_tool", arguments: {} }),
         request("MCP Tool tool_call", {
-          ServerName: "t3-code",
+          ServerName: "stratacode",
           ToolName: "tool_call",
           Arguments: { name: "unknown_tool", arguments: {} },
         }),
         request("Run mcp_github_create_issue"),
         request("MCP Tool preview_status", { ServerName: "other", ToolName: "preview_status" }),
         request("MCP Tool tool_call", { ServerName: "other", ToolName: "tool_call" }),
-        request("Run mcp_t3-code_preview_status", {
-          CommandLine: "Run mcp_t3-code_preview_status",
+        request("Run mcp_stratacode_preview_status", {
+          CommandLine: "Run mcp_stratacode_preview_status",
         }),
         // A directly called tool's rawInput is its own arguments, whatever their names.
         request("Run mcp_github_create_issue", {
-          ServerName: "t3-code",
+          ServerName: "stratacode",
           ToolName: "delegate_task",
         }),
-        request("Running create_issue", { ServerName: "t3-code", ToolName: "delegate_task" }),
+        request("Running create_issue", { ServerName: "stratacode", ToolName: "delegate_task" }),
         // call_mcp_tool is titled for the tool it calls.
-        request("MCP Tool create_issue", { ServerName: "t3-code", ToolName: "delegate_task" }),
+        request("MCP Tool create_issue", { ServerName: "stratacode", ToolName: "delegate_task" }),
       ]) {
         expect(antigravityPermissionDisposition(policy, otherCall)).toBe("ask");
       }
@@ -658,7 +658,7 @@ describe("readAntigravityProfileMcpNames", () => {
         );
         const logs = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ag-profile-mcp-" });
         const requestLog = path.join(logs, "requests.ndjson");
-        const t3 = { name: "t3-code", command: "t3", args: [], env: [] };
+        const t3 = { name: "stratacode", command: "t3", args: [], env: [] };
         const echoes = { name: "echoes", command: "node", args: ["echoes.mjs"], env: [] };
         const other = { name: "other", command: "node", args: ["other.mjs"], env: [] };
         const runtime = yield* makeAntigravityAcpRuntime({
@@ -688,8 +688,8 @@ describe("readAntigravityProfileMcpNames", () => {
           .filter((request) => request.method === "session/new")
           .map((request) => request.params?.mcpServers?.map((server) => server.name));
         expect(sessionNews).toEqual([
-          ["t3-code", "other"],
-          ["t3-code", "other"],
+          ["stratacode", "other"],
+          ["stratacode", "other"],
         ]);
       }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );

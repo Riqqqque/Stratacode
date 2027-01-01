@@ -134,7 +134,7 @@ describe("MuseAdapter", () => {
         const call = yield* fake.takeCall(nativeId ? "session/resume" : "session/start");
         assert.deepStrictEqual(call.params.config, {
           mcpServers: {
-            "t3-code": {
+            stratacode: {
               transport: "streamableHttp",
               mode: "optional",
               url: "http://127.0.0.1:43210/mcp",
@@ -160,7 +160,7 @@ describe("MuseAdapter", () => {
           agentFeedback: "auto",
         });
         const turnInputJson = JSON.stringify((yield* fake.takeCall("turn/start")).params.input);
-        assert.match(turnInputJson, /t3_feedback/);
+        assert.match(turnInputJson, /strata_feedback/);
         assert.equal(turnInputJson.includes("## Stratacode browser"), browser);
       }
     }).pipe(Effect.scoped, Effect.provide(MUSE_TEST_LAYER)),

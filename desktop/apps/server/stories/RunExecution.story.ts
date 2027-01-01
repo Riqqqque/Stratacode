@@ -608,7 +608,7 @@ describe("Regressions: Run Execution", () => {
   }> = [
     { name: "[#37290] a dead provider fails it", raisedByT3: false, expected: "failed" },
     {
-      name: "[#40724] a release T3 started leaves it to Stop",
+      name: "[#40724] a release Stratacode started leaves it to Stop",
       raisedByT3: true,
       expected: "running",
     },

@@ -192,7 +192,7 @@ export function makeAntigravityAcpAdapterFlavor(
             ...(profileMcpLogFile === undefined ? {} : { profileMcpLogFile }),
             clientFileReads: true,
             sessionSystemPromptAppend: PULL_REQUEST_LINKING_INSTRUCTIONS,
-            eagerMcpServers: ["t3-code"],
+            eagerMcpServers: ["stratacode"],
           }),
         )
         .pipe(Effect.provideService(Scope.Scope, scope));

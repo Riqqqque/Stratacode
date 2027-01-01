@@ -656,7 +656,7 @@ describe("DocumentText", () => {
               "<w:p><w:r><w:drawing><wps:wsp><wps:txbx><w:txbxContent><w:p><w:r><w:t>Callout box</w:t></w:r></w:p></w:txbxContent></wps:txbx></wps:wsp></w:drawing></w:r></w:p>" +
               "<w:p><w:r><w:t>Before </w:t><w:drawing><wps:wsp><wps:txbx><w:txbxContent><w:tbl><w:tr><w:tc><w:p><w:r><w:t>Item</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Q1</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:txbxContent></wps:txbx></wps:wsp></w:drawing></w:r></w:p>" +
               "<w:p><w:r><w:t>Open</w:t>" +
-              picture('<wp:docPr name="Picture" descr="T3 &amp; Co"/>') +
+              picture('<wp:docPr name="Picture" descr="Stratacode &amp; Co"/>') +
               picture('<wp:docPr descr="./icon.png"/>') +
               picture('<wp:docPr hidden="1" descr="Hidden"/>') +
               picture(
@@ -705,7 +705,7 @@ describe("DocumentText", () => {
             "Fee $700",
             "Callout box",
             "Before \nItem\tQ1",
-            "Open T3 & Co first.\n\nLogo",
+            "Open Stratacode & Co first.\n\nLogo",
             "Yield 1/2; scale by (a+b)/(2c)\nAdd 2 1/2 cups\n(1/2)/3; stack (n, k)\n1/x y vs 1/xy\n12",
             "2 sqrt(1/2)",
             "10^3 vs 103",

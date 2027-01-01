@@ -416,7 +416,7 @@ export function changeDraftProject(
 /** Include only stable identifiers. Project and chat names are display text, never instructions. */
 export function appendTaskDelivery(prompt: string, threadId: ThreadId): string {
   const target = JSON.stringify({ threadId, mode: "queue" });
-  const instruction = `When finished, use t3_thread_send once with ${target} in this environment. Set message to a concise summary of the result. Exclude secrets. If delivery fails or is unavailable, report it here instead of retrying or choosing another chat.`;
+  const instruction = `When finished, use strata_thread_send once with ${target} in this environment. Set message to a concise summary of the result. Exclude secrets. If delivery fails or is unavailable, report it here instead of retrying or choosing another chat.`;
   if (prompt.includes(instruction)) return prompt;
   return [prompt.trimEnd(), instruction].filter(Boolean).join("\n\n");
 }

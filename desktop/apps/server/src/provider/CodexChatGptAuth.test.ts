@@ -40,7 +40,7 @@ const makeTestSecretStore = Effect.fnUntraced(function* () {
   const path = yield* Path.Path;
   const ctx = yield* Layer.build(
     ServerSecretStore.layer.pipe(
-      Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-codex-chatgpt-auth-" })),
+      Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "stratacodex-chatgpt-auth-" })),
     ),
   );
   const base = Context.get(ctx, ServerSecretStore.ServerSecretStore);
@@ -570,7 +570,7 @@ it.effect(
           "state",
         ]);
         assert.strictEqual(first.searchParams.get("client_id"), "dynamic_agent_client");
-        assert.strictEqual(first.searchParams.get("agent_name_hint"), "T3 Code");
+        assert.strictEqual(first.searchParams.get("agent_name_hint"), "Stratacode");
         assert.strictEqual(first.searchParams.get("response_type"), "code");
         assert.strictEqual(
           first.searchParams.get("scope"),

@@ -339,6 +339,15 @@ const make = Effect.gen(function* () {
             }),
         ),
       );
+      // A peer from before 0.5.18 names its tools `t3_*`; an unknown name ran nothing there.
+      if (
+        body.error?.message === `Tool '${input.tool}' not found` &&
+        input.tool.startsWith("strata_")
+      ) {
+        return yield* call({ ...input, tool: input.tool.replace(/^strata_/, "t3_") }).pipe(
+          Effect.map(Result.succeed),
+        );
+      }
       if (body.error !== undefined) {
         return Result.fail(
           new OrchestratorMcpFailure({ code: "invalid_request", message: body.error.message }),

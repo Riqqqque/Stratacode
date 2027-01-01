@@ -171,7 +171,7 @@ const makeLaptop = Effect.gen(function* () {
     sql: Context.get(database, SqlClient.SqlClient),
     call: (args: Record<string, unknown>, callScope = scope) =>
       server
-        .callTool({ name: "t3_environment_link", arguments: args })
+        .callTool({ name: "strata_environment_link", arguments: args })
         .pipe(
           Effect.provideService(McpInvocationContext.McpInvocationContext, callScope),
           Effect.provideService(McpSchema.McpServerClient, mcpClient),
@@ -801,10 +801,10 @@ it.effect("an agent below full access may not ask, and no card is shown", () =>
 it.effect("work another environment's link started may not ask, and no card is shown", () =>
   Effect.gen(function* () {
     const a = yield* makeLaptop;
-    yield* seedThread(a, "full-access", { sessionId: "session:desk", label: "T3 Code · Desk" });
+    yield* seedThread(a, "full-access", { sessionId: "session:desk", label: "Stratacode · Desk" });
     const refused = yield* a.call({ url: "https://box.example" });
     expect(errorOf(refused)).toMatchObject({ code: "capability_denied" });
-    expect(errorOf(refused).message).toContain("T3 Code · Desk");
+    expect(errorOf(refused).message).toContain("Stratacode · Desk");
     expect(yield* cardOf(a)).toBeUndefined();
   }),
 );

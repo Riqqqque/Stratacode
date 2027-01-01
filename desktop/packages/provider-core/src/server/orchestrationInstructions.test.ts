@@ -11,7 +11,7 @@ import {
 } from "./orchestrationInstructions.ts";
 import { buildRuntimeInstructions } from "./runtimeInstructions.ts";
 
-describe("T3 device instructions", () => {
+describe("Stratacode device instructions", () => {
   it.each([
     ["device", "## Stratacode devices"],
     ["browser", "## Stratacode browser"],
@@ -100,7 +100,7 @@ describe("T3 device instructions", () => {
         previousState: state,
       });
       assert.equal(text.includes("## Stratacode browser"), hasBrowserTools);
-      assert.equal(text.includes("t3_brave"), hasBrowserTools);
+      assert.equal(text.includes("strata_brave"), hasBrowserTools);
       assert.equal(
         t3AcpPromptWithInstructions({ prompt: "Again.", state: next, previousState: next }),
         "Again.",
@@ -132,7 +132,7 @@ describe("T3 device instructions", () => {
     assert.notInclude(t3AcpPromptWithInstructions({ prompt: "Hi.", state }), "tool_call(");
   });
 
-  it("strips echoed T3 prompt-instruction envelopes without mangling normal prose", () => {
+  it("strips echoed Stratacode prompt-instruction envelopes without mangling normal prose", () => {
     const wrappedAcp = t3AcpPromptWithInstructions({
       prompt: "PR #123 checks failed.\nPlease fix them.",
       state: {
@@ -160,7 +160,10 @@ describe("T3 device instructions", () => {
       "PR #123 checks failed.\nPlease fix them.",
     );
     assert.equal(stripT3PromptInstructions(runtimeBlock), "");
-    assert.equal(stripT3PromptInstructions(runtimeBlock.replaceAll("Stratacode", "T3 Code")), "");
+    assert.equal(
+      stripT3PromptInstructions(runtimeBlock.replaceAll("Stratacode", "T3 Code")),
+      "",
+    );
     const proseExample = `Explain ${wrappedAcp}`;
     assert.equal(stripT3PromptInstructions(proseExample), proseExample);
 
@@ -174,8 +177,12 @@ describe("T3 device instructions", () => {
       browserInstructionsDelivered: false,
     });
     assert.equal(stripT3PromptInstructions(wrappedOrch), "Run tests.");
+    // Chats from before 0.5.18 stored the old tag.
+    const before = wrappedOrch.replaceAll("<stratacode_", "<t3_code_").replaceAll("</stratacode_", "</t3_code_");
+    assert.include(before, "t3_code_");
+    assert.equal(stripT3PromptInstructions(before), "Run tests.");
 
-    const prose = "Why does <t3_code_instructions> show up in chat?";
+    const prose = "Why does <stratacode_instructions> show up in chat?";
     assert.equal(stripT3PromptInstructions(prose), prose);
   });
 });

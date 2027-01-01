@@ -113,8 +113,8 @@ const ev = (
 });
 
 const mcpRules = [
-  rule("t3-code-*", "*", "deny"),
-  rule("t3-code-c26f2f1fb6fbbcc2_*", "*", "allow"),
+  rule("strata-*", "*", "deny"),
+  rule("strata-c26f2f1fb6fbbcc2_*", "*", "allow"),
   rule("t3u-*", "*", "deny"),
 ];
 const t3Rules = [rule("*", "*", "allow"), ...mcpRules];
@@ -382,7 +382,7 @@ const withInstructions = (
         ...entries.slice(0, at),
         ...req("session.instructions.entry.put", {
           sessionID: SESSION,
-          key: "t3-code",
+          key: "stratacode",
           value: "<any>",
         }),
         ...entries.slice(at),
@@ -2629,7 +2629,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
     "keeps MCP %s as a dynamic tool through its lifecycle",
     (toolName) =>
       Effect.gen(function* () {
-        const name = toolName === "html_preview" ? `t3-code-web_${toolName}` : toolName;
+        const name = toolName === "html_preview" ? `stratacode-web_${toolName}` : toolName;
         const input = { html: "<p>Preview</p>" };
         const { harness, thread } = yield* openResumed([
           ...promptSeq(),
@@ -2765,7 +2765,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       Effect.gen(function* () {
         const mcp = yield* McpProviderSessions.McpProviderSessions;
         yield* Effect.addFinalizer(() => mcp.clear(threadId));
-        const server = "t3-code-c26f2f1fb6fbbcc2";
+        const server = "strata-c26f2f1fb6fbbcc2";
         const pages = [
           { html: "<p>orbits</p>", title: "Orbits", height: 480 },
           { html: "<p>scale</p>", title: "Scale", height: 1490 },
@@ -2842,7 +2842,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
                 tc("search", { query: "html" }),
                 tc(`${server}.html_preview`, { html: pages[0]!.html, width: 728 }),
                 tc(`${server}.html_render`, pages[0]!),
-                tc("t3-code-thread_other.html_render", pages[1]!),
+                tc("stratacode-thread_other.html_render", pages[1]!),
                 tc(`${server}.html_render`, pages[1]!),
               ],
               truncated: false,
@@ -2976,13 +2976,13 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
   );
 
   it.effect(
-    "re-registers T3 MCP each turn, drops instructions on failure, and names servers within limits",
+    "re-registers Stratacode MCP each turn, drops instructions on failure, and names servers within limits",
     () =>
       Effect.gen(function* () {
         const mcp = yield* McpProviderSessions.McpProviderSessions;
         yield* Effect.addFinalizer(() => mcp.clear(threadId));
         yield* setMcpSession(mcp);
-        const server = "t3-code-c26f2f1fb6fbbcc2";
+        const server = "strata-c26f2f1fb6fbbcc2";
         const addT3 = out("mcp.add", {
           server,
           "location[directory]": WORK,
@@ -3004,7 +3004,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
             reply("mcp.add", { status: 500, body: { message: "MCP unavailable" } }),
             ...req("session.instructions.entry.put", {
               sessionID: SESSION,
-              key: "t3-code",
+              key: "stratacode",
               value: buildRuntimeInstructions({ harness: "OpenCode", model: bigPickle.model }),
             }),
             ...promptSeq(),
@@ -3029,11 +3029,11 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         ];
         const names = yield* Effect.forEach(ids, t3McpServerName);
         for (const name of names) {
-          assert.match(name, /^t3-code-[0-9a-f]{16}$/);
+          assert.match(name, /^strata-[0-9a-f]{16}$/);
           for (const tool of T3_MCP_TOOL_NAMES) assert.isAtMost(`${name}_${tool}`.length, 64);
         }
         assert.equal(new Set(names).size, ids.length);
-        assert.equal(names[0], "t3-code-63abb5df2b188bdd");
+        assert.equal(names[0], "strata-63abb5df2b188bdd");
         assert.equal(yield* t3McpServerName(threadId), server);
       }),
   );
@@ -3087,7 +3087,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
           ...addMcp("docs_wiki"),
           ...req("session.instructions.entry.put", {
             sessionID: SESSION,
-            key: "t3-code",
+            key: "stratacode",
             value: "<any>",
           }),
           ...promptSeq(),
@@ -3162,7 +3162,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
             ),
             ...req("session.instructions.entry.put", {
               sessionID: SESSION,
-              key: "t3-code",
+              key: "stratacode",
               value: "<any>",
             }),
             ...promptSeq(),
@@ -3849,7 +3849,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         ...promptSeq("<any>", "msg_recorded_turn_a", SESSION),
         ...req("session.instructions.entry.put", {
           sessionID: OTHER,
-          key: "t3-code",
+          key: "stratacode",
           value: "<any>",
         }),
         ...promptSeq("<any>", "msg_recorded_turn_b", OTHER),
@@ -3890,8 +3890,8 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
             sessionID: FORK,
             permissions: [
               rule("*", "*", "allow"),
-              rule("t3-code-*", "*", "deny"),
-              rule("t3-code-7c81f4ba96860743_*", "*", "allow"),
+              rule("strata-*", "*", "deny"),
+              rule("strata-7c81f4ba96860743_*", "*", "allow"),
               rule("t3u-*", "*", "deny"),
             ],
           }),

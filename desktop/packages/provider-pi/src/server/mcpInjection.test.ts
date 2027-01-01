@@ -32,7 +32,7 @@ const mcpSession = {
   browserToolsAvailable: true,
 };
 
-describe("pi T3 MCP injection", () => {
+describe("pi Stratacode MCP injection", () => {
   it("loads only library files for managed OpenRouter sessions", () => {
     const { args } = buildPiRpcLaunch({
       launchArgs: ["--offline", "--skill", "outside", "--skill=other"],

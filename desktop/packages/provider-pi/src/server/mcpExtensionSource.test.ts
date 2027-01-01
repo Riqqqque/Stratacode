@@ -161,12 +161,12 @@ describe("Pi orchestration prompt section", () => {
         { ui: { notify: assert.fail } },
       );
     assert.isUndefined(await start());
-    assert.include(sections.t3_code_orchestration, t3CodeOrchestrationSections(false)[0]!);
-    assert.include(sections.t3_code_orchestration, PULL_REQUEST_LINKING_INSTRUCTIONS);
+    assert.include(sections.stratacode_orchestration, t3CodeOrchestrationSections(false)[0]!);
+    assert.include(sections.stratacode_orchestration, PULL_REQUEST_LINKING_INSTRUCTIONS);
 
     bridge.restoreActiveTools([...bridge.getActiveTools(), "subagent"]);
     await start();
-    assert.include(sections.t3_code_orchestration, t3CodeOrchestrationSections(true)[0]!);
+    assert.include(sections.stratacode_orchestration, t3CodeOrchestrationSections(true)[0]!);
   });
 });
 
@@ -220,7 +220,7 @@ describe("Pi MCP tool results", () => {
     ] as const;
     const result = { content, structuredContent: { count: 2 }, _meta: { private: true } };
     const bridge = await loadMcpBridge({ modern: true, result });
-    const tool = bridge.tools.find((tool) => tool.name === "mcp__t3-code__preview_snapshot")!;
+    const tool = bridge.tools.find((tool) => tool.name === "mcp__stratacode__preview_snapshot")!;
     const output = await tool.execute("snapshot", {});
     assert.deepEqual(output.content, [
       content[0],
@@ -279,16 +279,16 @@ describe("Pi MCP tool exposure", () => {
       await bridge.handlers.get("session_start")!(event, ctx);
       const prompt = await bridge.handlers.get("before_agent_start")!(event, ctx);
       assert.include(prompt?.systemPrompt ?? "", "tool_search");
-      const optional = "mcp__t3-code__preview_snapshot";
+      const optional = "mcp__stratacode__preview_snapshot";
       assert.notInclude(bridge.declaredTools(), optional);
       assert.include(bridge.getActiveTools(), "tool_search");
-      assert.include(bridge.declaredTools(), "mcp__t3-code__delegate_task");
+      assert.include(bridge.declaredTools(), "mcp__stratacode__delegate_task");
       assert.include(bridge.declaredTools(), "stratacode_output");
       bridge.restoreActiveTools(["read", optional]);
       await bridge.handlers.get("session_tree")!(event, ctx);
       assert.include(bridge.declaredTools(), optional);
       assert.include(bridge.getActiveTools(), "tool_search");
-      assert.include(bridge.declaredTools(), "mcp__t3-code__task_status");
+      assert.include(bridge.declaredTools(), "mcp__stratacode__task_status");
     },
   );
 
@@ -309,7 +309,7 @@ describe("Pi MCP tool exposure", () => {
       });
       await bridge.handlers.get("session_start")!({ systemPrompt: "" }, ctx);
       await bridge.handlers.get("model_select")!({ systemPrompt: "" }, ctx);
-      assert.include(bridge.declaredTools(), "mcp__t3-code__preview_snapshot");
+      assert.include(bridge.declaredTools(), "mcp__stratacode__preview_snapshot");
     }
   });
   const discoveryContext = {
@@ -337,9 +337,9 @@ describe("Pi MCP tool exposure", () => {
       "mcp__t3_code__preview_snapshot",
     ];
     const publicDirect = [
-      "mcp__t3-code__orchestrator_capabilities",
-      "mcp__t3-code__delegate_task",
-      "mcp__t3-code__task_status",
+      "mcp__stratacode__orchestrator_capabilities",
+      "mcp__stratacode__delegate_task",
+      "mcp__stratacode__task_status",
     ];
     assert.sameMembers(bridge.getActiveTools(), [
       "read",
@@ -350,13 +350,13 @@ describe("Pi MCP tool exposure", () => {
     assert.deepEqual(bridge.declaredTools(), publicDirect);
     assert.deepEqual(
       bridge.tools
-        .filter((tool) => tool.name.startsWith("mcp__t3-code__"))
+        .filter((tool) => tool.name.startsWith("mcp__stratacode__"))
         .map((tool) => [tool.name, tool.exposure]),
       [
-        ["mcp__t3-code__orchestrator_capabilities", "direct"],
-        ["mcp__t3-code__delegate_task", "direct"],
-        ["mcp__t3-code__task_status", "direct"],
-        ["mcp__t3-code__preview_snapshot", "deferred"],
+        ["mcp__stratacode__orchestrator_capabilities", "direct"],
+        ["mcp__stratacode__delegate_task", "direct"],
+        ["mcp__stratacode__task_status", "direct"],
+        ["mcp__stratacode__preview_snapshot", "deferred"],
       ],
     );
     assert.deepEqual(
@@ -366,7 +366,7 @@ describe("Pi MCP tool exposure", () => {
       aliases.map((name) => [name, "model-only"]),
     );
     const result = await bridge.tools
-      .find((tool) => tool.name === "mcp__t3-code__preview_snapshot")!
+      .find((tool) => tool.name === "mcp__stratacode__preview_snapshot")!
       .execute("call-1", { depth: 2 });
     assert.equal(result.content[0]?.text, "browser snapshot");
     assert.equal(bridge.requests.at(-1)?.method, "tools/call");
@@ -376,7 +376,7 @@ describe("Pi MCP tool exposure", () => {
     const bridge = await loadMcpBridge({
       modern: true,
       toolSearchAvailable: true,
-      allowsTool: (name) => name !== "mcp__t3-code__delegate_task",
+      allowsTool: (name) => name !== "mcp__stratacode__delegate_task",
       activatesOnRegistration: true,
     });
     const event = { systemPrompt: "" };
@@ -384,31 +384,31 @@ describe("Pi MCP tool exposure", () => {
     await bridge.handlers.get("session_start")!(event, gatewayContext);
     await bridge.handlers.get("model_select")!(event, discoveryContext);
     await bridge.handlers.get("before_agent_start")!(event, discoveryContext);
-    assert.notInclude(bridge.declaredTools(), "mcp__t3-code__preview_snapshot");
+    assert.notInclude(bridge.declaredTools(), "mcp__stratacode__preview_snapshot");
     assert.notInclude(bridge.getActiveTools(), "mcp__t3_code__delegate_task");
     const alias = "mcp__t3_code__preview_snapshot";
     assert.include(bridge.getActiveTools(), alias);
     await bridge.handlers.get("model_select")!(event, gatewayContext);
     assert.notInclude(bridge.getActiveTools(), alias);
     // Pi projects historical additions and removals through the current loadout.
-    assert.deepEqual(bridge.projectDeclarations([alias, "mcp__t3-code__preview_snapshot"]), [
-      "mcp__t3-code__preview_snapshot",
+    assert.deepEqual(bridge.projectDeclarations([alias, "mcp__stratacode__preview_snapshot"]), [
+      "mcp__stratacode__preview_snapshot",
     ]);
-    bridge.restoreActiveTools(["read", "mcp__t3-code__task_status"]);
+    bridge.restoreActiveTools(["read", "mcp__stratacode__task_status"]);
     await bridge.handlers.get("session_tree")!(event, gatewayContext);
     assert.deepEqual(bridge.getActiveTools(), [
       "read",
-      "mcp__t3-code__task_status",
+      "mcp__stratacode__task_status",
       "tool_search",
-      "mcp__t3-code__orchestrator_capabilities",
-      "mcp__t3-code__preview_snapshot",
+      "mcp__stratacode__orchestrator_capabilities",
+      "mcp__stratacode__preview_snapshot",
     ]);
     await bridge.handlers.get("model_select")!(event, discoveryContext);
     assert.equal(
-      bridge.tools.find((tool) => tool.name === "mcp__t3-code__preview_snapshot")?.exposure,
+      bridge.tools.find((tool) => tool.name === "mcp__stratacode__preview_snapshot")?.exposure,
       "deferred",
     );
-    assert.include(bridge.getActiveTools(), "mcp__t3-code__preview_snapshot");
+    assert.include(bridge.getActiveTools(), "mcp__stratacode__preview_snapshot");
   });
 
   it("keeps Pi's canonical MCP tool names callable by the model without declaring them twice", async () => {
@@ -446,9 +446,9 @@ describe("Pi MCP tool exposure", () => {
 
     bridge.restoreActiveTools([
       "read",
-      "mcp__t3-code__orchestrator_capabilities",
-      "mcp__t3-code__delegate_task",
-      "mcp__t3-code__task_status",
+      "mcp__stratacode__orchestrator_capabilities",
+      "mcp__stratacode__delegate_task",
+      "mcp__stratacode__task_status",
     ]);
     await bridge.handlers.get("session_tree")!(event, discoveryContext);
     assert.deepEqual(
@@ -464,13 +464,13 @@ describe("Pi MCP tool exposure", () => {
 
     const requestCount = bridge.requests.length;
     bridge.restoreActiveTools(
-      bridge.getActiveTools().filter((name) => name !== "mcp__t3-code__delegate_task"),
+      bridge.getActiveTools().filter((name) => name !== "mcp__stratacode__delegate_task"),
     );
     const late = await bridge.callModelTool("mcp__t3_code__delegate_task", {});
     assert.isTrue(late.isError, "an alias runs after its public tool was switched off");
     assert.equal(bridge.requests.length, requestCount);
 
-    bridge.restoreActiveTools(["read", "mcp__t3-code__task_status"]);
+    bridge.restoreActiveTools(["read", "mcp__stratacode__task_status"]);
     await bridge.handlers.get("session_tree")!(event, discoveryContext);
     assert.deepEqual(
       await unreachableCanonicalNames(),
@@ -491,7 +491,7 @@ describe("Pi MCP tool exposure", () => {
         const start = bridge.handlers.get("session_start");
         await start!({ systemPrompt: "Pi system prompt" }, discoveryContext);
       }
-      const publicTools = bridge.tools.filter((tool) => tool.name.startsWith("mcp__t3-code__"));
+      const publicTools = bridge.tools.filter((tool) => tool.name.startsWith("mcp__stratacode__"));
       assert.equal(publicTools.length, 4);
       assert.isTrue(
         publicTools.every((tool) => tool.exposure === undefined || tool.exposure === "direct"),
@@ -502,7 +502,7 @@ describe("Pi MCP tool exposure", () => {
           .map((tool) => tool.exposure),
         mode === "legacy Pi" ? [] : ["model-only", "model-only", "model-only", "model-only"],
       );
-      const tool = bridge.tools.find((tool) => tool.name === "mcp__t3-code__preview_snapshot");
+      const tool = bridge.tools.find((tool) => tool.name === "mcp__stratacode__preview_snapshot");
       assert.isDefined(tool);
       const controller = new AbortController();
       const result = await tool!.execute("call-1", { depth: 2 }, controller.signal);
@@ -534,7 +534,7 @@ describe("Pi MCP tool schemas", () => {
     },
   );
 
-  it("records each T3 schema once on Pi, which keeps hidden alias declarations in the transcript", async () => {
+  it("records each Stratacode schema once on Pi, which keeps hidden alias declarations in the transcript", async () => {
     const inputSchema = {
       type: "object",
       properties: { depth: { type: "number", description: "Snapshot depth" } },
@@ -553,10 +553,10 @@ describe("Pi MCP tool schemas", () => {
     assert.isAbove(aliases.length, 0);
     for (const alias of aliases) {
       const label = alias.name.slice("mcp__t3_code__".length);
-      const publicTool = bridge.tools.find((tool) => tool.name === "mcp__t3-code__" + label)!;
+      const publicTool = bridge.tools.find((tool) => tool.name === "mcp__stratacode__" + label)!;
       assert.deepEqual(publicTool.parameters, inputSchema);
       assert.deepEqual(alias.parameters, { type: "object", properties: {} });
-      assert.equal(alias.description, "Same as mcp__t3-code__" + label + ".");
+      assert.equal(alias.description, "Same as mcp__stratacode__" + label + ".");
     }
     await bridge.callModelTool("mcp__t3_code__preview_snapshot", { depth: 2 });
     assert.deepEqual(JSON.parse(JSON.stringify(bridge.requests.at(-1))).params, {
@@ -625,7 +625,7 @@ describe("Pi tool discovery permissions", () => {
   });
 
   it.each(["approval-required", "auto-accept-edits"])(
-    "allows annotated T3 reads in %s while gating mutations and replacements",
+    "allows annotated Stratacode reads in %s while gating mutations and replacements",
     async (runtimeMode) => {
       const bridge = await loadMcpBridge({ modern: true, runtimeMode });
       const hook = bridge.handlers.get("tool_call") as unknown as (
@@ -641,7 +641,7 @@ describe("Pi tool discovery permissions", () => {
           },
         },
       };
-      for (const prefix of ["mcp__t3-code__", "mcp__t3_code__"]) {
+      for (const prefix of ["mcp__stratacode__", "mcp__t3_code__"]) {
         assert.isUndefined(
           await hook({ toolName: prefix + "orchestrator_capabilities", input: {} }, ctx),
         );
@@ -657,7 +657,7 @@ describe("Pi tool discovery permissions", () => {
       assert.equal(confirmations.length, 4);
       bridge.setBridgeSourcePath("/user/extensions/replacement.ts");
       assert.equal(
-        (await hook({ toolName: "mcp__t3-code__orchestrator_capabilities", input: {} }, ctx))
+        (await hook({ toolName: "mcp__stratacode__orchestrator_capabilities", input: {} }, ctx))
           ?.block,
         true,
       );
@@ -721,9 +721,12 @@ describe("Pi tool discovery permissions", () => {
       );
     }
     assert.equal(confirmations.length, 0);
-    const result = await toolCall!({ toolName: "mcp__t3-code__preview_snapshot", input: {} }, ctx);
+    const result = await toolCall!(
+      { toolName: "mcp__stratacode__preview_snapshot", input: {} },
+      ctx,
+    );
     assert.equal(result?.block, true);
-    assert.deepEqual(confirmations, ["Allow mcp__t3-code__preview_snapshot?"]);
+    assert.deepEqual(confirmations, ["Allow mcp__stratacode__preview_snapshot?"]);
 
     searchPath = "/extensions/custom-search.ts";
     const replaced = await toolCall!({ toolName: "tool_search", input: {} }, ctx);

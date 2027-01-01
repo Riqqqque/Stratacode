@@ -345,7 +345,7 @@ export function makeSideChatContext(input: {
     "You are in a side chat beside the main thread. The main thread may still be running in the same worktree. Answer the user's questions; do not continue or redo the main thread's task.";
   const header = "Main thread activity since this side chat's starting point:";
   const truncated = "- Earlier items truncated.";
-  const footer = `Use t3_thread_read on thread ${input.parentThreadId} to see the main thread's live state.`;
+  const footer = `Use strata_thread_read on thread ${input.parentThreadId} to see the main thread's live state.`;
   const kept: Array<string> = [];
   let omitted = false;
   // The cap covers the whole block, so the fixed lines are reserved before any digest line.
@@ -461,12 +461,12 @@ function withContextSources(item: OrchestrationV2TurnItem): OrchestrationV2TurnI
     if (record.kind === "response" && "citation" in record) {
       const { threadId, environmentId } = record.citation;
       const source = escapeHandoffJson({ threadId, environmentId, itemId: record.itemId });
-      text += `\n[Reply ${record.contextId}: t3_thread_read(${source})]`;
+      text += `\n[Reply ${record.contextId}: strata_thread_read(${source})]`;
       emitted.add(key);
     } else if (record.kind === "thread" && "threadId" in record) {
       const { threadId, environmentId } = record;
       const source = escapeHandoffJson({ threadId, environmentId });
-      text += `\n[Thread ${record.contextId}: t3_thread_read(${source})]`;
+      text += `\n[Thread ${record.contextId}: strata_thread_read(${source})]`;
       emitted.add(key);
     }
   }

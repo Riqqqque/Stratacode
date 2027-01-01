@@ -2413,7 +2413,7 @@ function ScheduledTaskEditorForm({
                 }))
               }
             />
-            {draft.prompt.includes("t3_thread_send") ? (
+            {draft.prompt.includes("strata_thread_send") ? (
               <p className="text-xs text-muted-foreground">
                 <T>
                   Messaging another chat can start a turn and spend credits. Remove the delivery

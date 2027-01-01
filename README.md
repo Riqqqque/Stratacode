@@ -61,6 +61,10 @@ On Android, open the [latest signed APK](https://github.com/Riqqqque/Stratacode/
 | Review changes, connect tools or open an assistant | [Workspace tour](https://github.com/Riqqqque/Stratacode/wiki/Workspace) |
 | Pair a phone, update or recover from a disconnect | [Android and updates](https://github.com/Riqqqque/Stratacode/wiki/Mobile) · [Troubleshooting](https://github.com/Riqqqque/Stratacode/wiki/Troubleshooting) |
 
+## Privacy
+
+Stratacode sends no product analytics. Prompts and the context you attach go to the providers you choose, under their own terms. The app contacts GitHub to check for updates.
+
 ## What changed from T3 Code?
 
 Stratacode is an independent fork of [T3 Code 0.1.17](https://github.com/pingdotgg/t3code/tree/v0.1.17). It keeps the conversation interface, provider integrations, terminal, diffs and worktrees. These are the main changes in this fork, relative to that starting point.

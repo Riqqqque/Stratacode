@@ -75,11 +75,11 @@ it.effect("preview and Brave controls require the caller's browser capability", 
       );
 
     for (const result of [
-      yield* call("t3_preview_list", {}, []),
-      yield* call("t3_preview_close", { tabId: tab.tabId }, []),
-      yield* call("t3_brave", { action: "status" }, []),
-      yield* call("t3_brave", { action: "click", selector: "e12345678-1" }, []),
-      yield* call("t3_brave", { action: "open", url: "https://example.org" }, []),
+      yield* call("strata_preview_list", {}, []),
+      yield* call("strata_preview_close", { tabId: tab.tabId }, []),
+      yield* call("strata_brave", { action: "status" }, []),
+      yield* call("strata_brave", { action: "click", selector: "e12345678-1" }, []),
+      yield* call("strata_brave", { action: "open", url: "https://example.org" }, []),
     ]) {
       expect(result).toMatchObject({
         _tag: "PreviewAutomationUnavailableError",
@@ -112,7 +112,7 @@ it.effect("preview and Brave controls require the caller's browser capability", 
       { action: "press" },
       { action: "scroll", delta: 0 },
     ] as const) {
-      expect(yield* call("t3_brave", input, ["preview"])).toMatchObject({
+      expect(yield* call("strata_brave", input, ["preview"])).toMatchObject({
         code: "invalid_request",
       });
     }
@@ -128,20 +128,20 @@ it.effect("preview and Brave controls require the caller's browser capability", 
     ] as const;
     for (const input of actions) {
       vi.mocked(braveRequest).mockResolvedValueOnce({ message: "Done." });
-      expect(yield* call("t3_brave", input, ["preview"])).toEqual({ message: "Done." });
+      expect(yield* call("strata_brave", input, ["preview"])).toEqual({ message: "Done." });
       expect(braveRequest).toHaveBeenLastCalledWith(threadId, input);
     }
     vi.mocked(braveRequest).mockRejectedValueOnce(new Error("private details"));
-    const failure = yield* call("t3_brave", { action: "press", key: "Enter" }, ["preview"]);
+    const failure = yield* call("strata_brave", { action: "press", key: "Enter" }, ["preview"]);
     expect(failure).toMatchObject({ code: "orchestration_error" });
     expect(JSON.stringify(failure)).not.toContain("private details");
     expect(braveRequest).toHaveBeenCalledTimes(actions.length + 1);
 
-    expect(yield* call("t3_preview_list", {}, ["preview"])).toMatchObject({
+    expect(yield* call("strata_preview_list", {}, ["preview"])).toMatchObject({
       sessions: [tab],
       nextCursor: null,
     });
-    expect(yield* call("t3_preview_close", { tabId: tab.tabId }, ["preview"])).toEqual({});
+    expect(yield* call("strata_preview_close", { tabId: tab.tabId }, ["preview"])).toEqual({});
     expect((yield* manager.list({ threadId })).sessions).toEqual([]);
   }),
 );

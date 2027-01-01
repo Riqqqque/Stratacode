@@ -332,8 +332,8 @@ function McpServerForm({
                   </T>
                 ) : (
                   <T>
-                    Stratacode registers a client itself when the server signs in with OAuth and allows
-                    it.
+                    Stratacode registers a client itself when the server signs in with OAuth and
+                    allows it.
                   </T>
                 )}
               </p>

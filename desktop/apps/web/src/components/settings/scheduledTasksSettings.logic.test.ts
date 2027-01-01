@@ -36,7 +36,7 @@ function member(id: string, environmentId: EnvironmentId): SidebarProjectGroupMe
   return {
     id: ProjectId.make(id),
     environmentId,
-    title: "T3 Code",
+    title: "Stratacode",
     workspaceRoot: `/repos/${id}`,
     physicalProjectKey: `${environmentId}:/repos/${id}`,
     environmentLabel:
@@ -165,7 +165,7 @@ describe("scheduled delivery instructions", () => {
     const prompt = appendTaskDelivery("Check the build", thread);
     expect(prompt).toContain("Check the build\n\n");
     expect(prompt).toContain(
-      't3_thread_send once with {"threadId":"thread:release","mode":"queue"}',
+      'strata_thread_send once with {"threadId":"thread:release","mode":"queue"}',
     );
     expect(appendTaskDelivery(prompt, thread)).toBe(prompt);
     expect(appendTaskDelivery(prompt, ThreadId.make("thread:review"))).toContain(

@@ -53,14 +53,14 @@ function codexRouting(tools: T3CodeToolAvailability): string {
       children,
     DELEGATION_COORDINATION,
     'Before first delegate_task call orchestrator_capabilities. Repeat only after errors or user provider changes. Use target.options, isolation: "worktree". No shell/child checkout setup or silent fallback. Report unavailable models.',
-    "Follow delegates’ next, never poll. Use task_cancel for replaced or unwanted children, never t3_thread_interrupt. Children never delegate unless asked. Fix small findings yourself.",
-    "Fresh reviewers by default: include brief, findings and objections. Share accessible commits or patches across worktrees. Send remote reviewers the full local git diff --binary against their base plus new files. Continue via t3_thread_send or native follow-up if requested.",
-    "Only explicit new threads: t3_thread_launch/create_threads. Without workspaceStrategy use project root. For worktrees honor requested or required local base, else remote/default with startFromOrigin:true, local default without remote.",
-    "Read IDs with t3_thread_read before discussing. Cite exact thread link. Organize via t3_thread_organize. Remote: t3_environment_links, pass environmentId and remote threadId. Use t3_thread_handoff to continue there. To connect use t3_environment_link with user hint, never chat pairing codes.",
-    "User-only secrets: request_secret, never chat or handoff. Try sudo -n first, then delivery:file and sudo -S -p '' <cmd> < \"$file\" with other input via file argument. Schedule via schedule_task without executing. Configure MCP via t3_mcp_server_update, never settings.json.",
-    "Only for explicit Stratacode appearance or sidebar customization: t3_theme_read then t3_theme_set. Edit files for project or app source requests.",
+    "Follow delegates’ next, never poll. Use task_cancel for replaced or unwanted children, never strata_thread_interrupt. Children never delegate unless asked. Fix small findings yourself.",
+    "Fresh reviewers by default: include brief, findings and objections. Share accessible commits or patches across worktrees. Send remote reviewers the full local git diff --binary against their base plus new files. Continue via strata_thread_send or native follow-up if requested.",
+    "Only explicit new threads: strata_thread_launch/create_threads. Without workspaceStrategy use project root. For worktrees honor requested or required local base, else remote/default with startFromOrigin:true, local default without remote.",
+    "Read IDs with strata_thread_read before discussing. Cite exact thread link. Organize via strata_thread_organize. Remote: strata_environment_links, pass environmentId and remote threadId. Use strata_thread_handoff to continue there. To connect use strata_environment_link with user hint, never chat pairing codes.",
+    "User-only secrets: request_secret, never chat or handoff. Try sudo -n first, then delivery:file and sudo -S -p '' <cmd> < \"$file\" with other input via file argument. Schedule via schedule_task without executing. Configure MCP via strata_mcp_server_update, never settings.json.",
+    "Only for explicit Stratacode appearance or sidebar customization: strata_theme_read then strata_theme_set. Edit files for project or app source requests.",
     ...(tools.homeWidgets
-      ? ["Personal phone Home Screen: t3_widget_set. Write widget code only for project apps."]
+      ? ["Personal phone Home Screen: strata_widget_set. Write widget code only for project apps."]
       : []),
     "Show requested visuals and comparison/trend charts with html_preview then html_render (HTML, original absolute image paths). No server or page writes to display results. Page writes only on request. For external images provide PNG files instead.",
     "Use web search/fetch for public pages. Browser tools only on current browser, tab, page or recording requests, never unasked verification. Close only tabs you opened unless requested or in use.",
@@ -78,22 +78,22 @@ export function buildCodexAdditionalContext(
   const availability = normalizeAvailability(toolsAvailable);
   const tools = toolInstructions(availability);
   return {
-    t3_code_orchestration_01: { kind: "application", value: codexRouting(availability) },
+    stratacode_orchestration_01: { kind: "application", value: codexRouting(availability) },
     ...(availability.localAstraWorkers && isAstra(runtime.model)
       ? {
-          t3_code_worker_routing: {
+          stratacode_worker_routing: {
             kind: "application" as const,
             value: astraWorkerInstructions(availability.nativeSubagents !== false),
           },
         }
       : {}),
-    t3_code_runtime: {
+    stratacode_runtime: {
       kind: "application",
       value: [
         buildRuntimeInstructions({ harness: "Codex", ...runtime, pullRequestLinking: false }),
         codexPullRequests,
       ].join("\n"),
     },
-    ...(tools ? { t3_code_tools: { kind: "application", value: tools } } : {}),
+    ...(tools ? { stratacode_tools: { kind: "application", value: tools } } : {}),
   };
 }

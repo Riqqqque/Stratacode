@@ -6,7 +6,7 @@ import * as Path from "effect/Path";
 
 import { clearStaleGpuCaches, resolveUserDataPath } from "./DesktopUserData.ts";
 
-it.effect.each(["t3code", "T3 Code (Alpha)"])(
+it.effect.each(["t3code", "Stratacode (Alpha)"])(
   "keeps the Windows profile independent of %s and its browser databases",
   (sourceName) =>
     Effect.gen(function* () {
@@ -16,7 +16,7 @@ it.effect.each(["t3code", "T3 Code (Alpha)"])(
       const source = path.join(directory, sourceName);
       const destination = path.join(directory, "stratacode-desktop");
       const state = '{"os_crypt":{"encrypted_key":"test-encrypted-key"}}';
-      yield* fs.makeDirectory(path.join(directory, "T3 Code (Alpha)"), { recursive: true });
+      yield* fs.makeDirectory(path.join(directory, "Stratacode (Alpha)"), { recursive: true });
       yield* fs.makeDirectory(path.join(source, "IndexedDB"), { recursive: true });
       yield* fs.writeFileString(path.join(source, "Local State"), state);
       yield* fs.writeFileString(path.join(source, "IndexedDB", "LOCK"), "V1 owns this database");

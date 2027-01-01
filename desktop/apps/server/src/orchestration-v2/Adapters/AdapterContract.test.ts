@@ -202,7 +202,7 @@ const DEFAULT_CODEX_SETTINGS = Schema.decodeSync(CodexSettings)({});
 
 const codexExtraLayer = Layer.mergeAll(
   PortScanner.layerTest,
-  ServerConfig.layerTest(process.cwd(), { prefix: "t3-codex-contract-" }),
+  ServerConfig.layerTest(process.cwd(), { prefix: "stratacodex-contract-" }),
 );
 
 const makeTestCodexAdapter = (clientOptions: FakeCodexClientOptions = {}) =>

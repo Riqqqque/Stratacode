@@ -185,11 +185,13 @@ function steps(
   resolve: M,
 ): string[] {
   const checkHost = resolve(
-    msg`On ${{ host }}, check Settings > Sharing & access or run \`t3 connect status\`.`,
+    msg`On ${{ host }}, check Settings > Sharing & access or run \`stratacode connect status\`.`,
   );
   switch (located.cause) {
     case "offline":
-      return [resolve(msg("Connect this device to the internet. Stratacode reconnects on its own."))];
+      return [
+        resolve(msg("Connect this device to the internet. Stratacode reconnects on its own.")),
+      ];
     case "session_pending":
       return [
         resolve(msg("Wait a moment. Stratacode retries on its own.")),
@@ -207,7 +209,7 @@ function steps(
               msg`On a device already connected to ${{ host }}, open Settings > Sharing & access and approve this device.`,
             ),
         resolve(
-          msg`Or run \`t3 auth connect-device approve ${{ code: code ?? "<code>" }}\` on ${{ host }}.`,
+          msg`Or run \`stratacode auth connect-device approve ${{ code: code ?? "<code>" }}\` on ${{ host }}.`,
         ),
       ];
     }

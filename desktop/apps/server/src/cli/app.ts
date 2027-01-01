@@ -39,7 +39,7 @@ export class DesktopAppSshUnsupportedError extends Schema.TaggedError<DesktopApp
   {},
 ) {
   override get message(): string {
-    return "`t3 app` only controls a desktop app on the same machine. It cannot run over SSH.";
+    return "`stratacode app` only controls a desktop app on the same machine. It cannot run over SSH.";
   }
 }
 
@@ -62,7 +62,7 @@ export class DesktopAppUnreachableError extends Schema.TaggedError<DesktopAppUnr
   },
 ) {
   override get message(): string {
-    return "Could not reach the Stratacode desktop app. Start or update the desktop app on this machine, then run `t3 app` again. A running Stratacode server is not enough.";
+    return "Could not reach the Stratacode desktop app. Start or update the desktop app on this machine, then run `stratacode app` again. A running Stratacode server is not enough.";
   }
 }
 

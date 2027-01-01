@@ -25,7 +25,7 @@ const access = Effect.gen(function* () {
   return { scope, manager: yield* Preview.PreviewManager };
 });
 export const layer = McpToolAccess.toLayer(PreviewControlsToolkit, {
-  t3_brave: McpToolAccess.actsAsCaller((input) =>
+  strata_brave: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const scope = yield* requireThreadMcpCapability("preview");
       const { action, selector, text, key, delta, tabId, url } = input;
@@ -63,7 +63,7 @@ export const layer = McpToolAccess.toLayer(PreviewControlsToolkit, {
       });
     }),
   ),
-  t3_preview_list: McpToolAccess.readsAsCaller((input) =>
+  strata_preview_list: McpToolAccess.readsAsCaller((input) =>
     Effect.gen(function* () {
       const { scope, manager } = yield* access;
       const result = yield* manager.list({ threadId: scope.thread.threadId });
@@ -76,7 +76,7 @@ export const layer = McpToolAccess.toLayer(PreviewControlsToolkit, {
       };
     }),
   ),
-  t3_preview_close: McpToolAccess.actsAsCaller((input) =>
+  strata_preview_close: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const { scope, manager } = yield* access;
       const { sessions } = yield* manager.list({ threadId: scope.thread.threadId });

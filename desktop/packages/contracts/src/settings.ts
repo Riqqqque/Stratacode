@@ -807,7 +807,7 @@ export const CodexSettings = makeProviderSettingsSchema(
         description:
           "Account-specific Codex home. Keeps auth.json separate while sharing state from CODEX_HOME.",
         providerSettingsForm: {
-          placeholder: "~/.codex-t3/personal",
+          placeholder: "~/.codex-stratacode/personal",
           clearWhenEmpty: "omit",
         },
       }),
@@ -1503,13 +1503,19 @@ export const CloudSpeechCredentials = Schema.Struct({
 export const CodexMcpToolApproval = Schema.Struct({
   projectId: ProjectId,
   instanceId: ProviderInstanceId,
-  server: Schema.Literals(["t3-code", "t3-code-direct"]),
+  // The t3 names are approvals saved before 0.5.18.
+  server: Schema.Literals(["stratacode", "stratacode-direct", "t3-code", "t3-code-direct"]),
   tool: TrimmedNonEmptyString,
 });
 export type CodexMcpToolApproval = typeof CodexMcpToolApproval.Type;
 
 export function codexMcpToolApprovalKey(approval: CodexMcpToolApproval): string {
-  return JSON.stringify([approval.projectId, approval.instanceId, approval.server, approval.tool]);
+  return JSON.stringify([
+    approval.projectId,
+    approval.instanceId,
+    approval.server.replace(/^t3-code/, "stratacode"),
+    approval.tool.replace(/^t3_/, "strata_"),
+  ]);
 }
 
 const SubscriptionFallbackRoute = Schema.Struct({

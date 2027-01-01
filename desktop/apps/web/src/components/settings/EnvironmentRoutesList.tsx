@@ -268,8 +268,8 @@ function SortableRouteRow({
           }
           label={
             <T>
-              Pair this address so it keeps working without Remote access. The host lists this device
-              under Sharing & access.
+              Pair this address so it keeps working without Remote access. The host lists this
+              device under Sharing & access.
             </T>
           }
         >
