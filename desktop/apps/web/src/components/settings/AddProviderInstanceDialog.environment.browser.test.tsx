@@ -236,4 +236,50 @@ describe("AddProviderInstanceDialog environment routing", () => {
     expect(actions.onOpenChange).toHaveBeenCalledWith(false);
     expect(signInStep()).toBeNull();
   });
+
+  const grokOption = () =>
+    [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((option) =>
+      option.textContent?.includes("Grok Build"),
+    )!;
+
+  it("saves a pasted Grok Build API key with the new provider", async () => {
+    setup();
+    await using _screen = await render(dialog());
+    await act(async () => grokOption().click());
+    await click("Next");
+    await click("Next");
+    const key = input("#add-provider-cursor-CURSOR_API_KEY");
+    await act(async () => key.focus());
+    await userEvent.fill(key, "  test-key  ");
+    await click("Add instance");
+
+    expect(settingsHooks.mutate).toHaveBeenCalledWith({
+      operation: "create",
+      instanceId: "cursor",
+      instance: {
+        driver: "cursor",
+        enabled: true,
+        displayName: "Grok Build",
+        environment: [{ name: "CURSOR_API_KEY", value: "test-key", sensitive: true }],
+      },
+    });
+    expect(signInStep()).toBeNull();
+    expect(actions.onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("continues to Grok Build sign-in when no key is entered", async () => {
+    setup();
+    await using _screen = await render(dialog());
+    await act(async () => grokOption().click());
+    await click("Next");
+    await click("Next");
+    await click("Continue to sign-in");
+
+    expect(settingsHooks.mutate).toHaveBeenCalledWith({
+      operation: "create",
+      instanceId: "cursor",
+      instance: { driver: "cursor", enabled: true, displayName: "Grok Build" },
+    });
+    expect(signInStep()?.textContent).toContain("remote-device/cursor");
+  });
 });

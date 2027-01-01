@@ -13,7 +13,8 @@ export const cursorClient = defineProviderClient({
     {
       name: "CURSOR_API_KEY",
       label: "Grok Build API key",
-      description: "Optional. Overrides browser sign-in for this provider.",
+      description:
+        "Optional. Use it instead of signing in. Keys from the xAI console (xai-…) do not work here.",
       placeholder: "Paste API key",
       sensitive: true,
     },

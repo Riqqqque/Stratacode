@@ -73,7 +73,7 @@ Stratacode is an independent fork of [T3 Code 0.1.17](https://github.com/pingdot
 | Spending | OpenRouter model selection, key spend and balance when available, plus a manual restart safeguard for interrupted managed OpenRouter turns. |
 | Distribution | A Windows installer with install-on-exit updates and a signed Android companion that connects to your computer. |
 
-Screenshots show the v0.5.11 interface with sample project and usage data. Available models depend on your accounts. The public build excludes the optional Cursor SDK.
+Screenshots show the v0.5.11 interface with sample project and usage data. Available models depend on your accounts. Grok Build downloads the official Cursor SDK from npm the first time you sign in.
 
 [Build from source](https://github.com/Riqqqque/Stratacode/wiki/Building) · [Report an issue](https://github.com/Riqqqque/Stratacode/issues) · [MIT license](desktop/LICENSE) · [Trademark notice](desktop/TRADEMARK.md)
 

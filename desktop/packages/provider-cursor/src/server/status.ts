@@ -318,7 +318,9 @@ export const checkCursorProviderStatus = Effect.fn("checkCursorProviderStatus")(
       message =
         authenticationType === "browser"
           ? "Grok Build sign-in expired or was rejected. Sign in again in provider settings."
-          : "Cursor SDK authentication failed. Check CURSOR_API_KEY.";
+          : sdkApiKey.startsWith("xai-")
+            ? "This is an xAI API key, which Grok Build does not accept. Remove it and sign in, or use the API key from your Grok Build account."
+            : "The Grok Build API key was rejected. Check the key, or remove it and sign in.";
     } else if (failure.planRequired) {
       message =
         authenticationType === "browser"

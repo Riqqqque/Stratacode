@@ -1,14 +1,13 @@
-import * as NodeModule from "node:module";
+import { cursorSdkRequire } from "./sdkInstall.ts";
 
-// createRequire preserves adjacent Webpack chunks and native modules in bundled/SEA builds.
-const requireCursorSdk = NodeModule.createRequire(import.meta.url);
+// A Node require preserves adjacent Webpack chunks and native modules in bundled/SEA builds.
 let sdk: typeof import("@cursor/sdk") | undefined;
 let sqlite: typeof import("@cursor/sdk/sqlite") | undefined;
 
 export function loadCursorSdk(): typeof import("@cursor/sdk") {
   if (sdk !== undefined) return sdk;
   const start = performance.now();
-  sdk = requireCursorSdk("@cursor/sdk") as typeof import("@cursor/sdk");
+  sdk = cursorSdkRequire()("@cursor/sdk") as typeof import("@cursor/sdk");
   if (process.env.T3CODE_STARTUP_PROFILE_DIR) {
     performance.measure("provider.cursor.importSdk", { start });
   }
@@ -18,7 +17,7 @@ export function loadCursorSdk(): typeof import("@cursor/sdk") {
 export function loadCursorSqlite(): typeof import("@cursor/sdk/sqlite") {
   if (sqlite !== undefined) return sqlite;
   const start = performance.now();
-  sqlite = requireCursorSdk("@cursor/sdk/sqlite") as typeof import("@cursor/sdk/sqlite");
+  sqlite = cursorSdkRequire()("@cursor/sdk/sqlite") as typeof import("@cursor/sdk/sqlite");
   if (process.env.T3CODE_STARTUP_PROFILE_DIR) {
     performance.measure("provider.cursor.importSqliteStore", { start });
   }

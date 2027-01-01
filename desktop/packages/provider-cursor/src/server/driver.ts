@@ -44,6 +44,7 @@ import { makeCursorAuth } from "./auth.ts";
 import * as CursorCredentialStore from "./credentialStore.ts";
 import * as CursorAgentSdk from "./CursorAgentSdk.ts";
 import * as CursorSdk from "./CursorSdk.ts";
+import { setCursorSdkStateDirectory } from "./sdkInstall.ts";
 import * as CursorUsageAccounts from "./CursorUsageAccounts.ts";
 
 const decodeCursorSettings = Schema.decodeSync(CursorSettings);
@@ -101,6 +102,7 @@ export const CursorDriver: ProviderDriver<
     config,
   }) {
     const host = yield* ProviderHost.ProviderHost;
+    setCursorSdkStateDirectory(host.paths.stateDir);
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const httpClient = yield* HttpClient.HttpClient;

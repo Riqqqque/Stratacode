@@ -198,7 +198,7 @@ describe("checkCursorProviderStatus", () => {
       expect(provider).toMatchObject({
         status: "error",
         auth: { status: "unauthenticated" },
-        message: "Cursor SDK authentication failed. Check CURSOR_API_KEY.",
+        message: "The Grok Build API key was rejected. Check the key, or remove it and sign in.",
       });
     }),
   );

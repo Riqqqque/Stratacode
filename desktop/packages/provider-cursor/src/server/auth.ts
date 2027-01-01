@@ -19,6 +19,7 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { isCursorSdkError, loadCursorSdk } from "./sdk.ts";
+import { CursorSdkInstallError, ensureCursorSdk, needsCursorSdkInstall } from "./sdkInstall.ts";
 import type { ProviderAuthController } from "@t3tools/provider-core/server/auth";
 
 const AUTH_TIMEOUT_MS = 300_000;
@@ -86,6 +87,33 @@ export const makeCursorAuth = Effect.fn("makeCursorAuth")(function* (options: Cu
       owner: flow.owner,
       state: { ...current.state, ...patch },
     }));
+
+  // Runs before the sign-in timer, so a slow download does not use up the time to sign in.
+  const prepareSdk = Effect.fn("CursorAuth.prepareSdk")(function* (flow: AuthFlow) {
+    if (!needsCursorSdkInstall()) return;
+    yield* publish(flow, {
+      message: "Downloading Grok Build support. This happens once and can take a minute.",
+    });
+    yield* Effect.tryPromise({
+      try: ensureCursorSdk,
+      catch: (cause) =>
+        new ProviderSetupError({
+          instanceId: options.instanceId,
+          operation: "start",
+          detail:
+            cause instanceof CursorSdkInstallError
+              ? cause.message
+              : "Could not install Grok Build support. Try again.",
+          cause,
+        }),
+    });
+    yield* publish(flow, {
+      expiresAt: DateTime.formatIso(
+        DateTime.makeUnsafe((yield* Clock.currentTimeMillis) + AUTH_TIMEOUT_MS),
+      ),
+      message: "Starting Grok Build sign-in.",
+    });
+  });
 
   const readApiKey = Effect.gen(function* () {
     if (configuredKey) return configuredKey;
@@ -282,6 +310,7 @@ export const makeCursorAuth = Effect.fn("makeCursorAuth")(function* (options: Cu
               }),
             ),
         }),
+        (login) => Effect.andThen(prepareSdk(flow), login),
         Effect.tapCause((cause) => Effect.logWarning("Cursor sign-in failed", cause)),
         Effect.exit,
         Effect.flatMap((result) =>

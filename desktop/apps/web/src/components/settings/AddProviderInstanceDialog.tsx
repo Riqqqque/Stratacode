@@ -62,7 +62,11 @@ import { ProviderWizardAuthenticationStep } from "./ProviderWizardAuthentication
 import { resolveOfficialAcpRegistryIconUrl } from "./AcpRegistryIcon";
 import { AddManagedCodexAccountDialog } from "./CodexSetupSection";
 import { MultipleAccountsNote } from "./MultipleAccountsNote";
-import { ProviderEnvironmentSection } from "./ProviderInstanceCard";
+import {
+  nextProviderEnvironmentWithFieldValue,
+  ProviderEnvironmentSection,
+} from "./ProviderInstanceCard";
+import { SecretInput } from "./SecretInput";
 import { useSecretSources } from "./SecretSourceInput";
 
 const INSTANCE_ID_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]*$/;
@@ -195,6 +199,10 @@ export function AddProviderInstanceDialog({
   const [localEnvironment, setLocalEnvironment] = useState<
     ReadonlyArray<ProviderInstanceEnvironmentVariable>
   >([]);
+  // Keys a provider asks for by name, such as Grok Build's, entered before the instance exists.
+  const [secretsByDriver, setSecretsByDriver] = useState<Record<string, Record<string, string>>>(
+    {},
+  );
   const [isManualAcpConfiguration, setIsManualAcpConfiguration] = useState(false);
   const [showMoreProviders, setShowMoreProviders] = useState(initialShowMoreProviders);
   const [configByDriver, setConfigByDriver] = useState<Record<string, Record<string, unknown>>>({});
@@ -238,6 +246,21 @@ export function AddProviderInstanceDialog({
       existingIds,
     );
   const driverSettingsFields = deriveProviderSettingsFields(driverOption, undefined, m);
+  const environmentFields = driverOption.environmentFields ?? [];
+  const environmentValues = secretsByDriver[driver] ?? {};
+  const enteredEnvironment = environmentFields.reduce<
+    ReadonlyArray<ProviderInstanceEnvironmentVariable>
+  >(
+    (environment, field) =>
+      nextProviderEnvironmentWithFieldValue(
+        environment,
+        field,
+        (environmentValues[field.name] ?? "").trim(),
+      ),
+    [],
+  );
+  // Grok Build signs in here unless a key was entered; adding it alone would leave it unusable.
+  const signInAfterAdding = driver === "cursor" && enteredEnvironment.length === 0;
   const instanceIdError = validateInstanceId(instanceId, existingIds, m);
   const showInstanceIdError = hasAttemptedSubmit && instanceIdError !== null;
   const identityStep = 1;
@@ -404,6 +427,7 @@ export function AddProviderInstanceDialog({
       ...(normalizedAccentColor ? { accentColor: normalizedAccentColor } : {}),
       ...(hasConfig ? { config } : {}),
       ...(isLocalAcp && localEnvironment.length > 0 ? { environment: localEnvironment } : {}),
+      ...(enteredEnvironment.length > 0 ? { environment: enteredEnvironment } : {}),
     };
     const brandedId = ProviderInstanceId.make(instanceId);
     setIsSaving(true);
@@ -762,7 +786,54 @@ export function AddProviderInstanceDialog({
                     environmentId={environmentId}
                   />
                 </SettingsGroup>
-              ) : !isAcpRegistry && wizardStep === 2 ? (
+              ) : null}
+              {!isAcpRegistry && environmentFields.length > 0 ? (
+                <SettingsGroup variant="plain" className={cn(wizardStep !== 2 && "hidden")}>
+                  {environmentFields.map((field) => {
+                    const fieldId = `add-provider-${driver}-${field.name}`;
+                    const value = environmentValues[field.name] ?? "";
+                    const onChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+                      const next = event.target.value;
+                      setSecretsByDriver((existing) => ({
+                        ...existing,
+                        [driver]: { ...existing[driver], [field.name]: next },
+                      }));
+                    };
+                    const shared = {
+                      id: fieldId,
+                      size: "sm" as const,
+                      className: "w-full @min-[32rem]/settings-row:w-56",
+                      value,
+                      onChange,
+                      ...(field.placeholder ? { placeholder: field.placeholder } : {}),
+                    };
+                    return (
+                      <SettingsRow
+                        key={field.name}
+                        title={<label htmlFor={fieldId}>{field.label}</label>}
+                        description={field.description}
+                        managed={
+                          driverLocks?.wholeEnvironment ||
+                          driverLocks?.environmentNames.has(field.name)
+                            ? driverLocks.reason
+                            : undefined
+                        }
+                        control={
+                          field.sensitive === false ? (
+                            <Input {...shared} autoComplete="off" spellCheck={false} />
+                          ) : (
+                            <SecretInput {...shared} />
+                          )
+                        }
+                      />
+                    );
+                  })}
+                </SettingsGroup>
+              ) : null}
+              {!isAcpRegistry &&
+              driverSettingsFields.length === 0 &&
+              environmentFields.length === 0 &&
+              wizardStep === 2 ? (
                 <div className="grid gap-2">
                   <p className="text-sm text-muted-foreground">
                     <T>This driver has no required configuration. You can add the instance now.</T>
@@ -811,11 +882,11 @@ export function AddProviderInstanceDialog({
                 <Button
                   size="sm"
                   disabled={isSaving || !canManageProviders}
-                  onClick={() => void handleSave()}
+                  onClick={() => void handleSave({ signIn: signInAfterAdding })}
                 >
                   {isSaving
                     ? gt`Adding...`
-                    : isAcpRegistry && !isLocalAcp
+                    : signInAfterAdding || (isAcpRegistry && !isLocalAcp)
                       ? gt`Continue to sign-in`
                       : gt`Add instance`}
                 </Button>
